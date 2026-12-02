@@ -111,7 +111,7 @@ while true {
         }
         let idle = [CGEventType.mouseMoved,.keyDown,.leftMouseDown,.scrollWheel].map { CGEventSource.secondsSinceLastEventType(.combinedSessionState,eventType:$0) }.min() ?? 0
         var sample:[String:Any]=["apps":apps,"front":front.map(info) ?? [:],"idle":idle.isFinite ? idle : 0,"signin":signin,"recovery_protocol":2]
-        if let word=sleepGuard.takeWord() { sample["recovery_word"]=word }
+        if let word=sleepGuard.takeWord() { sample["recovery_word"]=word;sample["recovery_defer_minutes"]=sleepGuard.recoveryDeferMinutes }
         if let readiness=sleepGuard.readiness() { sample["recovery_ui"]=readiness }
         emit(sample)
         signin = false

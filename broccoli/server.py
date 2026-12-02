@@ -185,7 +185,7 @@ class Service:
             return dispatch(self,path[len('/api/tracking/'):],method,data,query)
         if path=='/api/device/recover' and method=='POST':
             if data.get('stop_plan',False) and not self.authorized(headers):raise PolicyError('紧急停用计划需要管理验证；仍可用安全词放行本次时段')
-            return e.recover_device(data.get('word'),data.get('stop_plan',False))
+            return e.recover_device(data.get('word'),data.get('stop_plan',False),data.get('defer_minutes',0))
         if path=='/api/extension/website-icons' and method=='POST':
             items=data.get('items')
             if not isinstance(items,list) or len(items)>32:raise PolicyError('网站图标请求无效')

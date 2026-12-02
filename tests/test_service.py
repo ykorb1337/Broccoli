@@ -63,6 +63,15 @@ class ServiceTests(unittest.TestCase):
         self.assertIsNone(self.service.store.state['settings']['device_recovery_hash'])
         self.session=self.call('auth',{'password':'manager'})['session']
         self.call('device/configure-recovery',{'word':'fixture-escape'})
+    def test_device_defer_from_http_is_temporary_and_validated(self):
+        self.call('device/configure-recovery',{'word':'fixture-escape'})
+        b=self.block(device='sleep',device_minutes=30,confirm_device=True)
+        for value in [True,30,'15']:
+            self.assertEqual(self.request('/api/device/recover',{'word':'fixture-escape','defer_minutes':value})[0],400)
+        now=self.service.engine.now()
+        result=self.call('device/recover',{'word':'fixture-escape','defer_minutes':15})
+        self.assertTrue(result['deferred']);self.assertAlmostEqual(result['until'],now+900,delta=2)
+        self.assertFalse(self.service.engine.active(self.service.engine.find(b['id'])))
     def test_single_instance(self):
         from broccoli.model import PolicyError
         with self.assertRaises(PolicyError):Service(self.temp.name)

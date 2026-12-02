@@ -56,7 +56,8 @@ class TrustedSessions:
 
     @staticmethod
     def validate(data):
-        if set(data)-{'desktop_result','recovery_word','recovery_ui'}!=FIELDS:raise PolicyError('会话采样字段无效')
+        if set(data)-{'desktop_result','recovery_word','recovery_ui','recovery_defer_minutes'}!=FIELDS:raise PolicyError('会话采样字段无效')
+        if 'recovery_defer_minutes' in data and ('recovery_word' not in data or type(data['recovery_defer_minutes']) is not int or data['recovery_defer_minutes'] not in (0,15)):raise PolicyError('延缓选项无效')
         if 'recovery_ui' in data:
             from .device_blocks import valid_recovery_ui
             if not valid_recovery_ui(data['recovery_ui']):raise PolicyError('恢复窗口状态无效')
@@ -109,7 +110,7 @@ class TrustedSessions:
             engine.tick(signin=signin)
             recovery=None
             if 'recovery_word' in data:
-                try:recovery=engine.recover_device(data['recovery_word'])
+                try:recovery=engine.recover_device(data['recovery_word'],defer_minutes=data.get('recovery_defer_minutes',0))
                 except PolicyError as exc:recovery={'error':str(exc)}
             prefix='system:'
             if not (continuous and valid):

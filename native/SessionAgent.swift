@@ -67,7 +67,7 @@ struct SessionAgentMain {
                 }
                 if let result=desktop.result { sample["desktop_result"]=result }
                 #if !QA
-                if let word=sleepGuard.takeWord() { sample["recovery_word"]=word }
+                if let word=sleepGuard.takeWord() { sample["recovery_word"]=word;sample["recovery_defer_minutes"]=sleepGuard.recoveryDeferMinutes }
                 if let readiness=sleepGuard.readiness() { sample["recovery_ui"]=readiness }
                 #endif
                 if let payload=try? JSONSerialization.data(withJSONObject:["op":"session-sample","data":sample]),

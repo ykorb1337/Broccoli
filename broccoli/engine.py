@@ -232,6 +232,7 @@ class Engine:
         if b['device']!='none':
             s['device_recovery_required']=not bool(self.store.state['settings']['device_recovery_hash'])
             s['device_emergency_until']=self.runtime(b).get('device_emergency_until',0)
+            s['device_defer_until']=self.runtime(b).get('device_defer_until',0)
         if b["device"]!="none" and b["mode"]=="continuous":s["device_remaining"]=max(0,self.runtime(b).get("device_until",0)-self.now())
         if b['device']!='none' and b['mode']=='scheduled':
             window=self.interval(b)
@@ -423,9 +424,10 @@ class Engine:
             self.store.state['settings']['device_recovery_hash']=password_hash(word);self.store.save()
             return {'ok':True}
 
-    def recover_device(self,word,stop_plan=False):
+    def recover_device(self,word,stop_plan=False,defer_minutes=0):
         with self.store.lock:
             if type(stop_plan) is not bool:raise PolicyError('紧急停用选项无效')
+            if type(defer_minutes) is not int or defer_minutes not in (0,15) or stop_plan and defer_minutes:raise PolicyError('延缓选项无效')
             if self.monotonic()<self.device_recovery_retry:raise PolicyError('请稍后重试安全词')
             if not isinstance(word,str) or len(word)>256:raise PolicyError('安全词格式无效')
             stored=self.store.state['settings']['device_recovery_hash']
@@ -436,14 +438,17 @@ class Engine:
             for block in self.store.state['blocks']:
                 if block['device']=='none' or not (self.device_window(block) if stop_plan else self.active(block)):continue
                 end=self.runtime(block).get('device_until',0) if block['mode']=='continuous' else self.interval(block)[1]
+                if defer_minutes:end=min(end,self.now()+defer_minutes*60)
                 until=max(until,end);affected.append((block,end))
             if not affected:raise PolicyError('当前没有生效的设备限制')
             for block,end in affected:
                 # Every rule keeps its own window boundary. A longer concurrent
                 # rule must not suppress the shorter rule's next scheduled span.
                 self.runtime(block)['device_emergency_until']=end
+                if defer_minutes:self.runtime(block)['device_defer_until']=end
+                else:self.runtime(block).pop('device_defer_until',None)
                 if stop_plan:block.update(enabled=False,autostart={'type':'none'},lock={'type':'none'})
-            self.store.save();return {'ok':True,'until':until,'count':len(affected),'stopped':stop_plan}
+            self.store.save();return {'ok':True,'until':until,'count':len(affected),'stopped':stop_plan,'deferred':bool(defer_minutes)}
 
     def request_break(self,ident,data):
         with self.store.lock:

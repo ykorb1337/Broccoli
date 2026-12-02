@@ -20,7 +20,7 @@ const selection=()=>JSON.parse(JSON.stringify(ctx.HotTurkeyTracking.model.select
  check('applications',0,false);assert.deepEqual(selection(),[[10,20]],'unchecking only removes that app');
  click('clear-selection');check('computer',0,true);check('applications',0,false);assert.deepEqual(selection(),[[10,20],[40,50]],'all active time except Edge');
  click('timeline',{value:'applications'});assert.deepEqual(selection(),[[10,20],[40,50]]);
- all(true);assert.deepEqual(selection(),[[0,50]],'all results preserves selection outside the app rows');all(false);assert.deepEqual(selection(),[],'uncheck all clears hidden leftovers as well as visible rows');
+ all(true);assert.deepEqual(selection(),[[0,50]],'all results preserves selection outside the app rows');all(false);assert.deepEqual(selection(),[[10,20],[40,50]],'detail deselect-all preserves summary selection');
  click('group',{kind:'applications',index:'0'});assert.equal(model.timeline,'documents');assert.equal(model.appScope.bundle,'com.microsoft.edgemac');
  check('documents',0,false);assert.deepEqual(selection(),[[20,40]],'scoped document checkbox cannot subtract Chrome at the same host');assert.equal(model.appScope,null);
  click('clear-selection');click('timeline',{value:'applications'});check('applications',1,true);
@@ -50,5 +50,19 @@ const selection=()=>JSON.parse(JSON.stringify(ctx.HotTurkeyTracking.model.select
  check('applications',0,false);assert.deepEqual(selection(),[],'unchecking the last represented group removes invisible orphan ranges');
  model.selection=[[0,10],[100,110]];dispatch('change',{target:{id:'mt-summary-all',dataset:{},checked:false}});assert.deepEqual(selection(),[],'summary deselect-all leaves no timeline overlay');
  model.selection=[[100,110]];dispatch('change',{target:{id:'mt-summary-kind',dataset:{},value:'applications'}});assert.deepEqual(selection(),[],'changing summary cannot leave a selection represented by no row');
- console.log('28 checkbox, mixed state, overview drag, edge resize, wheel zoom, pan and selection scenarios passed');
+
+ click('clear-selection');model.summaryKind='applications';model.timeline='applications';
+ dispatch('change',{target:{id:'mt-summary-all',dataset:{},checked:true}});
+ all(true);all(false);
+ assert.deepEqual(selection(),[[0,40]],'detail deselect-all retains the summary ranges on the timeline');
+ assert(/id="mt-summary-all"[^>]*checked/.test(root.innerHTML),'summary all remains checked');
+ assert(!/data-mt-check="[^"]+"[^>]*checked/.test(root.innerHTML),'detail row checkboxes are cleared independently');
+ all(true);dispatch('change',{target:{id:'mt-summary-all',dataset:{},checked:false}});
+ assert.deepEqual(selection(),[[0,40]],'summary deselect-all retains detail ranges');
+ assert(!/id="mt-summary-all"[^>]*checked/.test(root.innerHTML),'summary checkbox clears independently');
+ click('detail-sort',{key:'start'});assert.deepEqual(selection(),[[0,40]],'sorting preserves independent selections');
+ all(false);assert.deepEqual(selection(),[],'clearing both panes clears the timeline');
+ click('clear-selection');model.selection=[[0,10]];click('detail-sort',{key:'start'});
+ assert(/id="mt-summary-all"[^>]*data-partial="true"/.test(root.innerHTML),'new time selection resets independent checkboxes');
+ console.log('36 checkbox, mixed state, overview drag, edge resize, wheel zoom, pan and selection scenarios passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});

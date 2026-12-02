@@ -19,6 +19,16 @@ class ManagementTests(unittest.TestCase):
     def tearDown(self):self.store.db.close();self.temp.cleanup()
     def call(self,op,data=None,uid=501):return self.rpc.dispatch(PeerIdentity(uid,20,123,b'a'*32),{'op':op,'data':{} if data is None else data,'session':self.session})
     def block(self,**values):return self.call('save',{'block':{'name':'Rule','enabled':True,'websites':['example.invalid'],**values}})
+    def test_device_defer_rpc_preserves_plan_and_expires(self):
+        self.call('configure-device-recovery',{'word':'fixture-escape'})
+        b=self.block(device='sleep',device_minutes=30,confirm_device=True)
+        before=copy.deepcopy(self.store.state['blocks'])
+        for value in [True,30,'15']:
+            with self.assertRaises(PolicyError):self.call('device-recover',{'word':'fixture-escape','defer_minutes':value})
+        result=self.call('device-recover',{'word':'fixture-escape','defer_minutes':15})
+        self.assertTrue(result['deferred']);self.assertEqual(result['until'],self.clock.wall()+900)
+        self.assertEqual(self.store.state['blocks'],before)
+        self.clock.advance(900);self.assertTrue(self.authority.engine(501).active(self.authority.engine(501).find(b['id'])))
     def test_all_mutations_require_controller_and_settings_authorization(self):
         self.block()
         for op,data in [('settings',{'theme':'dark'}),('duplicate',{'id':self.store.state['blocks'][0]['id']}),('import',{'blocks':[]}),('statistics-clear',{})]:

@@ -33,6 +33,7 @@ const act=(a,id)=>context.action(a,{dataset:{id}});let count=0;
  fields['#device-emergency-word']={value:'fixture-escape'};await act('device-emergency-submit');assert.equal(calls[0].path,'device/recover');assert.equal(calls[0].data.stop_plan,false);count++;
  calls=[];context.state.can_manage=true;fields['#device-stop-plan']={checked:true};confirmation=false;await act('device-emergency-submit');assert.equal(calls.length,0);
  confirmation=true;await act('device-emergency-submit');assert.equal(calls[0].data.stop_plan,true);
+ calls=[];fields['#device-stop-plan']={checked:false};await act('device-emergency-defer');assert.equal(calls[0].data.defer_minutes,15);assert.equal(calls[0].data.stop_plan,false);
  context.state.can_manage=true;fields['#recovery-new']={value:'new-safety'};fields['#recovery-repeat']={value:'mismatch'};await assert.rejects(()=>act('device-recovery-save'));count++;
  reset();context.state.blocks=[{id:'sleep',name:'Rest',enabled:true,device:'sleep'}];confirmation=false;
  await act('toggle','sleep');assert.equal(calls.length,1);assert.equal(calls[0].data.enabled,false);

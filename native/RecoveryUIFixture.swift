@@ -9,7 +9,8 @@ struct RecoveryUIFixture {
         let snapshotsOnly=CommandLine.arguments.contains("--snapshots-only")
         let focusLoss=CommandLine.arguments.contains("--focus-loss")
         let staleParent=CommandLine.arguments.contains("--stale-parent")
-        let exercise=CommandLine.arguments.contains("--exercise")
+        let deferRest=CommandLine.arguments.contains("--defer") || Bundle.main.object(forInfoDictionaryKey:"BroccoliRecoveryDeferExercise") as? Bool==true
+        let exercise=CommandLine.arguments.contains("--exercise") || Bundle.main.object(forInfoDictionaryKey:"BroccoliRecoveryExercise") as? Bool==true
         let fullScreen=CommandLine.arguments.contains("--full-screen") || Bundle.main.object(forInfoDictionaryKey:"HotTurkeyRecoveryFullScreen") as? Bool==true
         alarm(fullScreen ? 35:100)
         let surface=SleepGuardUI(),until=Date().timeIntervalSince1970+300
@@ -84,12 +85,13 @@ struct RecoveryUIFixture {
                         proof["composition_withholds_permission"]=editor.hasMarkedText()&&surface.canRestrict("sleep")==false
                         editor.unmarkText();editor.insertText("验证安全词47",replacementRange:NSRange(location:0,length:editor.string.utf16.count))
                         proof["plain_editor_accepts_unicode"]=plain.stringValue=="验证安全词47"
-                        views.compactMap{$0 as? NSButton}.first(where:{$0.title=="放行本次时段"})?.performClick(nil)
+                        views.compactMap{$0 as? NSButton}.first(where:{$0.title==(deferRest ? "延缓 15 分钟":"放行本次时段")})?.performClick(nil)
                         proof["unicode_submission_received"]=surface.takeWord()=="验证安全词47"
+                        proof["recovery_mode_received"]=surface.recoveryDeferMinutes==(deferRest ? 15:0)
                     }
                 }
                 proof["mode"]="component_editing"
-                let required=["recovery_field_visible_and_editable","secure_editor_accepts_text","editing_withholds_permission","toggle_preserves_text_and_focus","composition_withholds_permission","plain_editor_accepts_unicode","unicode_submission_received"]
+                let required=["recovery_field_visible_and_editable","secure_editor_accepts_text","editing_withholds_permission","toggle_preserves_text_and_focus","composition_withholds_permission","plain_editor_accepts_unicode","unicode_submission_received","recovery_mode_received"]
                 proof["passed"]=required.allSatisfy{proof[$0] as? Bool==true};surface.render(nil,recovery:nil);writeProof();exit(proof["passed"] as? Bool==true ? 0:1)
             }
             if captured,(focusLoss || staleParent),Date().timeIntervalSince(started)>(focusLoss ? 3.5:6.5) {
@@ -102,6 +104,7 @@ struct RecoveryUIFixture {
                 surface.render(nil,recovery:nil);writeProof();exit(proof["passed"] as? Bool==true ? 0:1)
             }
             if let value=surface.takeWord() {
+                proof["defer_minutes_received"]=surface.recoveryDeferMinutes
                 proof["typed_word_received"]=value=="qa-key-47"
                 proof["unicode_word_received"]=value=="验证安全词47"
                 proof["typing_prevents_device_action"]=surface.canRestrict("sleep")==false

@@ -57,6 +57,7 @@ final class SleepGuardUI:NSObject,NSTextFieldDelegate {
     private var state:[String:Any]?
     private var updated=Date.distantPast
     private var pending:String?
+    private(set) var recoveryDeferMinutes=0
     private var otherScreens=[NSWindow]()
     private var endLabel:NSTextField?
     private var screenObserver:NSObjectProtocol?
@@ -92,9 +93,17 @@ final class SleepGuardUI:NSObject,NSTextFieldDelegate {
     }
     func canRestrict(_ action:String)->Bool { let value=readiness();return value?["ready"] as? Bool==true && value?["action"] as? String==action }
     @objc private func submit() {
+        submitRecovery(deferMinutes:0)
+    }
+    @objc private func deferRest() {
+        submitRecovery(deferMinutes:15)
+    }
+    private func submitRecovery(deferMinutes:Int) {
+        guard !verifying else { return }
         if (field?.currentEditor() as? NSTextView)?.hasMarkedText()==true { feedback?.stringValue="请先完成输入法选字";return }
         guard let value=field?.stringValue,!value.isEmpty else { return }
         guard value.unicodeScalars.count<=256 else { feedback?.stringValue="安全词最多 256 个字符";return }
+        recoveryDeferMinutes=deferMinutes
         pending=value;verifying=true;secureField?.stringValue="";plainField?.stringValue="";feedback?.stringValue="正在验证安全词…"
     }
     @objc private func toggleVisible(_ sender:NSButton) {
@@ -141,7 +150,7 @@ final class SleepGuardUI:NSObject,NSTextFieldDelegate {
             icon.widthAnchor.constraint(equalToConstant:40).isActive=true
             icon.heightAnchor.constraint(equalToConstant:40).isActive=true
             let title=NSTextField(labelWithString:"休息时间");title.font = .systemFont(ofSize:28,weight:.semibold)
-            let explanation=NSTextField(wrappingLabelWithString:"限制结束前，唤醒或重新登录仍受限制。\n输入紧急安全词可放行本次时段。")
+            let explanation=NSTextField(wrappingLabelWithString:"输入安全词，可延缓 15 分钟或放行本次时段。\n延缓结束后，休息限制继续生效。")
             explanation.alignment = .center;explanation.font = .systemFont(ofSize:13);explanation.textColor = .secondaryLabelColor
             let countdown=NSTextField(labelWithString:"");countdown.font = .systemFont(ofSize:12);countdown.textColor = .secondaryLabelColor
             let ending=NSTextField(labelWithString:"");ending.font = .systemFont(ofSize:14,weight:.medium)
@@ -161,8 +170,12 @@ final class SleepGuardUI:NSObject,NSTextFieldDelegate {
             show.setAccessibilityIdentifier("HotTurkeyRecoveryShowWord")
             let button=NSButton(title:"放行本次时段",target:self,action:#selector(submit));button.bezelStyle = .rounded;button.keyEquivalent="\r"
             button.setAccessibilityHelp("仅放行当前限制时段，后续计划继续执行。")
+            let deferButton=NSButton(title:"延缓 15 分钟",target:self,action:#selector(deferRest));deferButton.bezelStyle = .rounded
+            deferButton.setAccessibilityIdentifier("BroccoliRecoveryDefer")
+            deferButton.setAccessibilityHelp("验证安全词后暂缓限制，15 分钟后继续休息。")
+            let actions=NSStackView(views:[deferButton,button]);actions.spacing=12
             let message=NSTextField(wrappingLabelWithString:"");message.textColor = .secondaryLabelColor;message.font = .systemFont(ofSize:12);message.alignment = .center
-            for view in [icon,title,explanation,ending,countdown,inputBox,show,button,message] { stack.addArrangedSubview(view) }
+            for view in [icon,title,explanation,ending,countdown,inputBox,show,actions,message] { stack.addArrangedSubview(view) }
             stack.setCustomSpacing(18,after:icon);stack.setCustomSpacing(20,after:explanation);stack.setCustomSpacing(22,after:countdown)
             let content=window.contentView!;content.addSubview(stack)
             let preferredWidth=stack.widthAnchor.constraint(equalToConstant:440);preferredWidth.priority = .defaultHigh

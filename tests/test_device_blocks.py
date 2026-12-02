@@ -57,6 +57,48 @@ class DeviceTests(unittest.TestCase):
         self.assertFalse(self.engine.active(self.engine.find(block['id'])))
         self.assertEqual(self.engine.find(block['id']),before)
         self.clock.advance(86400);self.assertTrue(self.engine.active(self.engine.find(block['id'])))
+    def test_defer_resumes_after_fifteen_minutes_and_preserves_rules(self):
+        block=self.plan();website=self.engine.save_block({'name':'Web','enabled':True,'websites':['example.com']})
+        before=copy.deepcopy(self.store.state['blocks'])
+        result=self.engine.recover_device(WORD,defer_minutes=15)
+        self.assertTrue(result['deferred']);self.assertEqual(result['until'],self.clock.wall()+900)
+        self.assertFalse(self.engine.active(self.engine.find(block['id'])))
+        self.assertTrue(self.engine.active(self.engine.find(website['id'])))
+        self.assertEqual(self.store.state['blocks'],before)
+        self.clock.advance(899);self.assertFalse(self.engine.active(self.engine.find(block['id'])))
+        second=Store(self.temp.name)
+        try:
+            engine=Engine(second,self.clock.wall,self.clock.monotonic,'boot-2','alice')
+            self.assertFalse(engine.active(engine.find(block['id'])))
+            self.clock.advance(1);self.assertTrue(engine.active(engine.find(block['id'])))
+        finally:second.db.close()
+    def test_defer_is_capped_at_each_window_end_and_does_not_skip_next_span(self):
+        short=self.plan(schedule=[{'days':list(range(7)),'start':540,'end':545},{'days':list(range(7)),'start':550,'end':560}])
+        long=self.engine.save_block({'name':'Long','device':'sleep','enabled':True,'confirm_device':True,'mode':'scheduled','schedule':[{'days':list(range(7)),'start':540,'end':600}]})
+        now=self.clock.wall();self.engine.recover_device(WORD,defer_minutes=15)
+        self.assertEqual(self.engine.runtime(self.engine.find(short['id']))['device_emergency_until'],now+300)
+        self.assertEqual(self.engine.runtime(self.engine.find(long['id']))['device_emergency_until'],now+900)
+        self.clock.advance(600);self.assertTrue(self.engine.active(self.engine.find(short['id'])))
+        self.assertFalse(self.engine.active(self.engine.find(long['id'])))
+    def test_defer_requires_correct_safety_word_and_valid_option(self):
+        self.plan();before=copy.deepcopy(self.store.state)
+        for value in [True,15.0,'15',-15,30,None]:
+            with self.subTest(value=value),self.assertRaises(PolicyError):self.engine.recover_device(WORD,defer_minutes=value)
+        with self.assertRaises(PolicyError):self.engine.recover_device(WORD,True,15)
+        with self.assertRaises(PolicyError):self.engine.recover_device('wrong-word',defer_minutes=15)
+        self.assertEqual(self.store.state,before)
+    def test_defer_across_midnight_preserves_next_day_and_continuous_deadline(self):
+        self.clock.advance(14*3600+55*60)
+        block=self.plan(schedule=[{'days':list(range(7)),'start':1380,'end':5}])
+        now=self.clock.wall();self.assertEqual(self.engine.recover_device(WORD,defer_minutes=15)['until'],now+600)
+        self.clock.advance(600);self.assertFalse(self.engine.active(self.engine.find(block['id'])))
+        self.clock.advance(23*3600);self.assertTrue(self.engine.active(self.engine.find(block['id'])))
+    def test_continuous_defer_resumes_without_extending_original_deadline(self):
+        block=self.plan(mode='continuous',device_minutes=30,autostart={'type':'signin'})
+        deadline=self.engine.runtime(self.engine.find(block['id']))['device_until']
+        self.engine.recover_device(WORD,defer_minutes=15);self.clock.advance(1);self.engine.tick(signin=True)
+        self.assertEqual(self.engine.runtime(self.engine.find(block['id']))['device_until'],deadline)
+        self.clock.advance(899);self.assertTrue(self.engine.active(self.engine.find(block['id'])))
     def test_emergency_survives_service_restart_without_changing_the_end(self):
         block=self.plan(mode='continuous',device_minutes=5);end=self.engine.recover_device(WORD)['until']
         second=Store(self.temp.name)
@@ -182,6 +224,17 @@ class ProtectedDeviceTests(unittest.TestCase):
         self.decisions.consume(self.sample());self.advance(30)
         self.clock.advance(3600)
         self.assertNotIn('device',self.decisions.consume(self.sample()))
+    def test_session_defer_is_account_scoped_and_validated(self):
+        class Inventory:
+            def applications(self,uid):return []
+        sessions=TrustedSessions(self.authority,Inventory(),session_identity=lambda _:1)
+        peer=PeerIdentity(501,20,123,b'a'*32,'session')
+        sample={'front_pid':0,'front_start_sec':0,'front_start_usec':0,'front_executable':'','on_console':True,'idle_seconds':0,'sample_seq':1,'event_seq':0,'recovery_word':WORD,'recovery_defer_minutes':15}
+        for value in [True,30,'15']:
+            with self.assertRaises(PolicyError):sessions.consume(peer,{**sample,'recovery_defer_minutes':value})
+        result=sessions.consume(peer,sample)['recovery_result']
+        self.assertTrue(result['deferred']);self.assertEqual(result['until'],self.clock.wall()+900)
+        self.clock.advance(900);self.assertTrue(self.alice.active(self.alice.find(self.block['id'])))
     def test_login_autostart_cannot_erase_emergency_release_in_the_same_or_next_sample(self):
         class Inventory:
             def applications(self,uid):return []

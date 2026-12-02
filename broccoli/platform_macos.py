@@ -133,7 +133,7 @@ def enforce_loop(service):
                 e.tick(signin=bool(sample.get("signin")))
                 recovery=None
                 if 'recovery_word' in sample:
-                    try:recovery=e.recover_device(sample['recovery_word'])
+                    try:recovery=e.recover_device(sample['recovery_word'],defer_minutes=sample.get('recovery_defer_minutes',0))
                     except PolicyError as exc:recovery={'error':str(exc)}
                 if sample.get('signin'):wake_sequence+=1
                 gate=service.device_gate.update(os.getuid(),wake_sequence)
