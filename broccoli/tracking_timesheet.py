@@ -161,7 +161,10 @@ def render(tracking,since,until,definition=None,create_snapshot=True):
         table=[table[i] for i in order];matrix=[matrix[i] for i in order]
     result={'version':2,'definition':definition,'since':since,'until':until,'group_labels':[label(v) for v in definition['group_fields']],
             'buckets':buckets,'rows':rows,'matrix':matrix,'columns':columns,'table':table,'errors':errors,
-            'seconds':sum(r['seconds'] for r in rows),'rounded_seconds':sum(r['rounded_seconds'] for r in rows)}
+            'seconds':sum(r['seconds'] for r in rows),'rounded_seconds':sum(r['rounded_seconds'] for r in rows),
+            'summary':{'unique_seconds':seconds([[r['start'],r['end']] for r in selected]),
+                       'billable_seconds':seconds([[r['start'],r['end']] for r in selected if r['billable']]),
+                       'groups':len(matrix),'active_buckets':len({r['bucket'] for r in rows})}}
     if create_snapshot:
         by_row={r['key']:intervals(group_ranges[tuple(r['groups'])]) for r in matrix}
         refs={r['key']:group_refs[tuple(r['groups'])] for r in matrix}

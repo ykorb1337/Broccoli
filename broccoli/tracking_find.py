@@ -34,13 +34,18 @@ def collect(tracking,value):
         for row in rows:
             for a,b in subtract([[row['start'],row['end']]],coverage):pieces.append({**row,'start':a,'end':b,'seconds':b-a})
         rows=pieces
+    result=record_items(search.filter(rows))
+    return {'definition':value,'items':result,'errors':errors,'seconds':seconds([[r['start'],r['end']] for r in result])}
+
+
+def record_items(rows):
     result=[]
-    for row in search.filter(rows):
+    for row in rows:
         item={k:row.get(k,'') for k in FIELDS};item['display_title']=row.get('url') or row.get('document') or row['title'] if row['timeline']=='documents' else row['title']
         item['key']=hashlib.sha256(json.dumps([row['timeline'],row['id'],row['start'],row['end']],separators=(',',':')).encode()).hexdigest()
         item['first_range']=[row['start'],row['end']];item['first_activity_id']=row.get('original_id',row['id']);result.append(item)
     result.sort(key=lambda r:(r['start'],r['end'],r['timeline'],r['key']))
-    return {'definition':value,'items':result,'errors':errors,'seconds':seconds([[r['start'],r['end']] for r in result])}
+    return result
 
 
 def snapshot(tracking,key):
@@ -59,6 +64,22 @@ def page(tracking,key,offset=0,limit=100,sort='start',direction='asc'):
 
 def render(tracking,value):
     data=collect(tracking,definition(value));key=tracking.report_snapshots.put('search',data);return page(tracking,key)
+
+
+def refine(tracking,key,value):
+    """Refine a report's exact activity subset without broadening to unrelated records."""
+    try:root=snapshot(tracking,key)
+    except PolicyError:raise PolicyError('统计来源已失效，请返回统计分析后重新查看活动') from None
+    value=definition(value);rows=[]
+    coverage=[[r['start'],r['end']] for r in tracking.tags(value['since'],value['until'])] if value['untagged'] else []
+    for row in root['items']:
+        if value['timeline']!='all' and row['timeline']!=value['timeline']:continue
+        a,b=max(row['start'],value['since']),min(row['end'],value['until'])
+        if b<=a:continue
+        for start,end in subtract([[a,b]],coverage):rows.append({**row,'start':start,'end':end,'seconds':end-start})
+    items=record_items(compile_query(value['query']).filter(rows))
+    data={'definition':value,'items':items,'errors':root['errors'],'seconds':seconds([[r['start'],r['end']] for r in items])}
+    token=tracking.report_snapshots.put('search',data);return page(tracking,token)
 
 
 def selected(data,selection):

@@ -8,7 +8,7 @@ from .tracking import filter_match,intersect,intervals,seconds,subtract,text
 from .tracking_search import compile_query,filter_records
 from .tracking_day import display_runs
 
-DEFAULTS={'timeline':'applications','group_by':'details','query':'','row_keys':None,'offset':0,'limit':200}
+DEFAULTS={'timeline':'applications','group_by':'details','query':'','row_keys':None,'offset':0,'limit':200,'bucket':None}
 
 
 def validate(value):
@@ -30,6 +30,15 @@ def work_ranges(work,keys):
 def render(tracking,snapshot,options=None):
     options=validate({} if options is None else options);work=tracking.report_snapshots.get(snapshot,'work');report=work['report']
     coverage=work_ranges(work,options['row_keys']);pieces=[]
+    if options['bucket'] is not None:
+        from .tracking_timesheet import bucket
+        if not isinstance(options['bucket'],str) or options['bucket'] not in report['buckets']:raise PolicyError('请选择有效的工时表日期')
+        spans=[];date=dt.datetime.fromtimestamp(report['since']).date()
+        while dt.datetime.combine(date,dt.time()).timestamp()<report['until']:
+            if bucket(date,report['definition']['total_by'])==options['bucket']:
+                spans.append([dt.datetime.combine(date,dt.time()).timestamp(),dt.datetime.combine(date+dt.timedelta(days=1),dt.time()).timestamp()])
+            date+=dt.timedelta(days=1)
+        coverage=intersect(coverage,spans)
     if coverage:
         rows=display_runs(tracking.activities(report['since'],report['until'],options['timeline'],_derived=False))
         for row in filter_records(rows,options['query']):

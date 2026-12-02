@@ -64,6 +64,7 @@ def dispatch(service,path,method,data,query):
         if path.startswith('search/'):
             from . import tracking_find as find
             if path=='search/render':return find.render(tracking,data.get('definition'))
+            if path=='search/refine':return find.refine(tracking,data.get('snapshot'),data.get('definition'))
             if path=='search/page':return find.page(tracking,data.get('snapshot'),data.get('offset',0),data.get('limit',100),data.get('sort','start'),data.get('direction','asc'))
             if path=='search/preview':return find.preview(tracking,data.get('snapshot'),data.get('selection'))
             if path=='search/tag':return find.tag(tracking,data.get('snapshot'),data.get('selection'),data.get('tag'))
@@ -98,6 +99,9 @@ def dispatch(service,path,method,data,query):
         if path=='reports/render':
             from .tracking_reports import render
             return render(tracking,data.get('since'),data.get('until'),data.get('definition'))
+        if path=='reports/inspect':
+            from .tracking_reports import inspect
+            return inspect(tracking,data.get('snapshot'),data.get('series'),data.get('bucket'))
         if path=='export':
             if data.get('kind')=='activities':
                 from .tracking_export import export

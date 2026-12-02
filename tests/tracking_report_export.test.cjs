@@ -17,8 +17,8 @@ function setup(format='csv',response){
  return {ctx,ui,model,marker,control,calls,downloads,get closes(){return closes;}};
 }
 (async()=>{
- const csv=setup();await csv.ui.action('report-export-submit',{});assert.deepEqual(csv.calls[0],{kind:'timesheet',since:csv.model.report.since,until:csv.model.report.until,definition:csv.model.report.definition,format:'csv'});assert.equal(csv.downloads[0].name,'HotTurkey-2026-10-01_2026-10-03-timesheet.csv');
- const json=setup('json');await json.ui.action('report-export-submit',{});assert.equal(json.downloads[0].data,json.model.report);assert.equal(json.downloads[0].name,'HotTurkey-2026-10-01_2026-10-03-timesheet.json');
+ const csv=setup();await csv.ui.action('report-export-submit',{});assert.deepEqual(csv.calls[0],{kind:'timesheet',since:csv.model.report.since,until:csv.model.report.until,definition:csv.model.report.definition,format:'csv'});assert.equal(csv.downloads[0].name,'Broccoli-2026-10-01_2026-10-03-timesheet.csv');
+ const json=setup('json');await json.ui.action('report-export-submit',{});assert.equal(json.downloads[0].data,json.model.report);assert.equal(json.downloads[0].name,'Broccoli-2026-10-01_2026-10-03-timesheet.json');
  const dirty=setup();dirty.model.sheetDirty=true;assert.throws(()=>dirty.ui.export(),/未生成/);dirty.model.sheetDirty=false;dirty.model.report.errors=[{}];assert.throws(()=>dirty.ui.export(),/计算错误/);
  const pending=deferred(),locked=setup('xlsx',()=>pending.promise),call=locked.ui.action('report-export-submit',{});assert(locked.control.disabled);locked.ctx.state.authenticated=false;pending.resolve({ok:true,blob:async()=>({})});await call;assert.equal(locked.downloads.length,0);assert.equal(locked.closes,0);
  const cancelledResponse=deferred(),cancelled=setup('csv',()=>cancelledResponse.promise),old=cancelled.ui.action('report-export-submit',{});cancelled.ctx.modal.open=false;cancelledResponse.resolve({ok:false,json:async()=>({error:'Old error'})});await old;assert.equal(cancelled.downloads.length,0);assert.equal(cancelled.closes,0);

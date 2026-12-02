@@ -24,6 +24,18 @@ class TrackingServiceTests(unittest.TestCase):
         self.s.tracking.add_activity({'start':self.start,'end':self.start+60,'timeline':'applications','group_name':'Editor','title':'draft'})
         code,value=self.request('tracking/day?day=2026-10-28');self.assertEqual(code,200);self.assertEqual(value['summary'][0]['seconds'],60)
         self.assertEqual(self.request('state')[1]['tracking']['version'],1)
+    def test_chart_inspection_and_refinement_are_private_over_http(self):
+        self.s.tracking.add_activity({'start':self.start,'end':self.start+60,'timeline':'applications','group_name':'Editor','title':'Draft'})
+        self.s.tracking.add_activity({'start':self.start+60,'end':self.start+180,'timeline':'applications','group_name':'Browser','title':'Draft'})
+        code,report=self.request('tracking/reports/render',{'since':self.start,'until':self.end,'definition':{'type':'top'}})
+        self.assertEqual(code,200)
+        index=next(i for i,v in enumerate(report['series']) if v['name']=='Editor')
+        payload={'snapshot':report['snapshot'],'series':index,'bucket':0}
+        self.assertEqual(self.request('tracking/reports/inspect',payload,token=False)[0],401)
+        code,found=self.request('tracking/reports/inspect',payload);self.assertEqual(code,200);self.assertEqual(found['total'],1)
+        code,narrowed=self.request('tracking/search/refine',{'snapshot':found['snapshot'],'definition':{**found['definition'],'query':'title:Draft','timeline':'all'}})
+        self.assertEqual(code,200);self.assertEqual(narrowed['items'][0]['group_name'],'Editor')
+        self.assertEqual(self.request('tracking/search/refine',{'snapshot':found['snapshot'],'definition':found['definition']},token=False)[0],401)
     def test_website_icons_route_local_and_authenticated(self):
         from broccoli.website_icons import WebsiteIcons
         self.s.website_icons=WebsiteIcons([])

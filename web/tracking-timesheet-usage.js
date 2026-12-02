@@ -2,7 +2,7 @@
 window.HotTurkeyUsageUI={create({model,apiCall,render,load,attr,button,length,tagTools,jumpTo}){
  const q=(s,r=document)=>r.querySelector(s);
  let active=false,work=null,keys=[],data=null,loading=false,error='',sequence=0,timer=null,editor=null,busy=false;
- const options={timeline:'applications',group_by:'details',query:'',offset:0,limit:200};
+ const options={timeline:'applications',group_by:'details',query:'',offset:0,limit:200,bucket:null};
  const visible=()=>state.authenticated===true&&page==='statistics'&&model.view==='timesheet';
  const date=at=>new Date(at*1000).toLocaleString('zh-CN',{hour12:false});
  const select=(id,label,values,value)=>`<select id="${id}" aria-label="${label}">${Object.entries(values).map(([k,v])=>`<option value="${k}" ${k===value?'selected':''}>${v}</option>`).join('')}</select>`;
@@ -26,7 +26,7 @@ window.HotTurkeyUsageUI={create({model,apiCall,render,load,attr,button,length,ta
  }
  function html(){
   const controls=`<div class="mt-usage-controls">${select('mt-usage-timeline','使用明细时间线',{applications:'应用程序',documents:'文档',computer:'电脑使用'},options.timeline)}${select('mt-usage-group','使用明细分组',{details:'所有片段',group:'按分组',title:'按标题'},options.group_by)}<input id="mt-usage-query" type="search" aria-label="筛选使用明细" value="${attr(options.query)}" placeholder="筛选活动">${button('usage-refresh','刷新明细',loading?'disabled':'')}${button('usage-copy','复制全部明细',loading||!data||model.sheetDirty?'disabled':'')}</div>`;
-  const scope=`<div class="mt-usage-scope">${keys.length?'所选 '+keys.length+' 行':'全部生成行'}${data?' · 活动 '+length(data.seconds)+' / 工作区间 '+length(data.work_seconds):''}</div>`;
+  const scope=`<div class="mt-usage-scope">${keys.length?'所选 '+keys.length+' 行':'全部生成行'}${options.bucket?' · '+attr(options.bucket)+button('usage-clear-bucket','清除日期筛选','','subtle'):''}${data?' · 活动 '+length(data.seconds)+' / 工作区间 '+length(data.work_seconds):''}</div>`;
   if(error)return controls+scope+`<div class="mt-error" role="alert">${attr(error)}</div>`;
   if(loading||!data)return controls+scope+'<div class="mt-loading" role="status">正在读取使用明细…</div>';
   const detail=options.group_by==='details';
@@ -40,8 +40,9 @@ window.HotTurkeyUsageUI={create({model,apiCall,render,load,attr,button,length,ta
   openModal('重新标注使用片段',`<div id="mt-usage-retag">${sheetGroup('标签',field('标签',`<input id="mt-tag-text" autofocus maxlength="3000" value="${attr(v.tags.join(', '))}">`)+tagTools.tagEntryHTML(true)+field('备注',`<textarea id="mt-tag-notes" rows="2" maxlength="10000">${attr(v.notes)}</textarea>`,true)+`<label class="sheet-check"><input id="mt-tag-billable" type="checkbox" ${v.billable?'checked':''}><span>可计费时间</span></label><label class="sheet-check"><input id="mt-usage-override" type="checkbox" ${v.auto_override?'checked':''}><span>覆盖这些片段的自动标签</span></label>`,'自动标签覆盖只在所选片段内生效，不改变匹配条件。')}${sheetGroup('所选时间',`<p class="sheet-status">${r.ranges.length} 段 · ${length(r.seconds)}</p><ul class="sheet-list">${r.ranges.slice(0,20).map(([a,b])=>'<li>'+attr(date(a)+' — '+date(b))+'</li>').join('')}</ul>${r.ranges.length>20?'<p class="sheet-note">显示前 20 段，共 '+r.ranges.length+' 段。</p>':''}`,'仅替换这些工作片段中的原标签；保留中间空档和未选中的其他标签。')}</div>`,button('close','取消')+button('usage-retag-submit','重新标注','','primary'),'form');
   tagTools.prepare();
  }
- const operations=new Set(['sheet-show-summary','sheet-show-usage','usage-refresh','usage-prev','usage-next','usage-menu','usage-jump','usage-go-first','usage-retag','usage-retag-submit','usage-copy']);
+ const operations=new Set(['sheet-show-summary','sheet-show-usage','usage-refresh','usage-prev','usage-next','usage-menu','usage-jump','usage-go-first','usage-retag','usage-retag-submit','usage-copy','usage-clear-bucket']);
  async function action(op,element={}){
+  if(op==='usage-clear-bucket'){options.bucket=null;options.offset=0;return read();}
   if(loading&&['usage-menu','usage-jump','usage-go-first','usage-retag','usage-retag-submit'].includes(op))return;
   if(op==='usage-copy'){
    if(loading||!data||model.sheetDirty||busy)return;const root=data,workId=work.snapshot;
@@ -75,6 +76,6 @@ window.HotTurkeyUsageUI={create({model,apiCall,render,load,attr,button,length,ta
   if(event.target.id!=='mt-usage-query'||!active)return;options.query=event.target.value;options.offset=0;sequence++;loading=true;publish();clearTimeout(timer);timer=setTimeout(()=>read(),300);
  });
  document.addEventListener('keydown',event=>{if(event.target.id==='mt-usage-query'&&event.key==='Enter'&&!event.isComposing){event.preventDefault();action('usage-refresh').catch(error=>toast(error.message));}});
- return {bind,read,html,handles:op=>operations.has(op),action,handlesChange:el=>controls.has(el.id),change,ownsEditor,submit:()=>action('usage-retag-submit'),get active(){return active;},
-  suspend(){sequence++;clearTimeout(timer);active=false;work=null;keys=[];data=null;editor=null;loading=false;error='';publish();}};
+ return {bind,read,html,focusBucket(bucket){options.bucket=bucket||null;options.offset=0;data=null;},handles:op=>operations.has(op),action,handlesChange:el=>controls.has(el.id),change,ownsEditor,submit:()=>action('usage-retag-submit'),get active(){return active;},
+  suspend(){sequence++;clearTimeout(timer);active=false;work=null;keys=[];options.bucket=null;data=null;editor=null;loading=false;error='';publish();}};
 }};

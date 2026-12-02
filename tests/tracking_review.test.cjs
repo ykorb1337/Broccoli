@@ -1,0 +1,23 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const ctx={console,Date,Math,JSON,Number,String,Set,Map,URL,document:{querySelector:()=>null},toast(){}};ctx.window=ctx;vm.createContext(ctx);
+for(const f of ['web/tracking-day-data.js','web/tracking-review.js'])vm.runInContext(fs.readFileSync(f,'utf8'),ctx);
+const row=(id,timeline,start,end,group,extra={})=>({id,timeline,start,end,seconds:end-start,group_name:group,title:group,application:timeline==='applications'?group:'',bundle:timeline==='applications'?'app.'+group:'',source:'recorded',color:'#007aff',...extra});
+let model={view:'untagged',day:'2026-12-02',query:'',selection:[],data:{activities:[row('c1','computer',0,600,'Active'),row('c2','computer',600,800,'Away'),row('c3','computer',800,1800,'Active'),row('a','applications',0,600,'Editor'),row('b','applications',800,1800,'Browser')],tag_ranges:[[100,200]],since:0,until:86400}},renders=0,tagged=null,jumped=null,calls=[];
+const clean=v=>JSON.parse(JSON.stringify(v)),attr=v=>String(v??'').replace(/[<>"&]/g,c=>({'<':'&lt;','>':'&gt;','"':'&quot;','&':'&amp;'}[c]));
+let index=ctx.HotTurkeyDayData.create(model.data);
+const ui=ctx.HotTurkeyReview.create({model,getIndex:()=>index,attr,button:(op,title,attrs='')=>`<button data-mt="${op}" ${attrs}>${title}</button>`,length:String,time:String,icon:()=>'',render:()=>renders++,tagModal:()=>{tagged=clean(model.selection);},apiCall:async(p,d)=>{calls.push({p,d});return {count:1};},load:()=>{},jumpTo:v=>{jumped=v;}});
+(async()=>{
+ assert.deepEqual(clean(ui.rows.map(v=>v.ranges)),[[[0,100],[200,600],[800,900]],[[900,1800]]],'slots subtract both existing labels and idle time');
+ assert.equal(ui.rows.reduce((a,b)=>a+b.seconds,0),1500);
+ ui.change({id:'mt-review-all',dataset:{},checked:true});await ui.action('review-tag');assert.deepEqual(tagged,[[0,100],[200,600],[800,1800]],'bulk tagging preserves holes and merges adjoining active fragments');
+ await ui.action('review-app',{dataset:{key:'app.Editor'}});assert.equal(ui.rows.length,1);assert.equal(ui.rows[0].seconds,500);
+ ui.change({id:'mt-review-minimum',dataset:{},value:'5'});assert.equal(ui.rows.length,1);ui.change({id:'mt-review-minimum',dataset:{},value:'10'});assert.equal(ui.rows.length,0);
+ ui.change({id:'mt-review-minimum',dataset:{},value:'0'});await ui.action('review-jump',{dataset:{index:'0'}});assert.deepEqual(clean(jumped.first_range),[0,100]);
+ await ui.action('review-app',{dataset:{key:''}});ui.change({id:'mt-review-size',dataset:{},value:'30'});assert.equal(ui.rows.length,1);assert.equal(ui.rows[0].seconds,1500);
+ ui.change({id:'mt-review-all',dataset:{},checked:true});model.day='2026-12-03';await ui.action('review-tag');assert.deepEqual(tagged,[[0,100],[200,600],[800,1800]],'day changes do not keep stale checkbox keys');
+ model.query='url:school';model.data={...model.data,filtered_ids:['doc'],activities:[...model.data.activities,row('doc','documents',250,350,'school',{url:'https://school.invalid/course'})]};index=ctx.HotTurkeyDayData.create(model.data);assert.equal(ui.rows.reduce((a,b)=>a+b.seconds,0),100,'document-only filters still resolve their recorded active time');model.query='';
+ model.data={...model.data,tag_ranges:[[0,1800]]};index=ctx.HotTurkeyDayData.create(model.data);assert.equal(ui.rows.length,0);assert(ui.html().includes('整理完成'));assert(ui.html().includes('查看工时表'));
+ model.data={...model.data,activities:[],tag_ranges:[]};index=ctx.HotTurkeyDayData.create(model.data);assert(ui.html().includes('当天还没有活跃记录'));assert.equal(calls.length,0,'local filters never write statistics');
+ console.log('9 review interval, idle, app filter, granularity, bulk tagging and empty-state checks passed');
+})().catch(e=>{console.error(e);process.exitCode=1;});

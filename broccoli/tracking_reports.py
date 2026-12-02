@@ -7,7 +7,7 @@ import zipfile
 from collections import defaultdict
 from xml.sax.saxutils import escape
 from .model import PolicyError
-from .tracking import TIMELINES, bounds, color, filter_match, generated_color, seconds, text
+from .tracking import TIMELINES, bounds, color, filter_match, generated_color, seconds, text, intervals, intersect, subtract
 from .tracking_search import compile_query,filter_records
 from .tracking_day import display_runs
 
@@ -120,7 +120,7 @@ def result(since,until,definition,keys,series,**extra):
             'table':[[key]+[s['values'][i] for s in series] for i,key in enumerate(keys)],**extra}
 
 
-def top(tracking,since,until,timeline='applications',query='',group_by='day',limit=10,groups=None,folder=''):
+def top(tracking,since,until,timeline='applications',query='',group_by='day',limit=10,groups=None,folder='',_ranges=None):
     since,until=bounds(since,until)
     definition=validate_definition({'type':'top','timeline':timeline,'query':query,'group_by':group_by,'limit':limit,'folder':folder})
     selection=validate_series({'timeline':timeline,'groups':[] if groups is None else groups,'query':query,'folder':folder})
@@ -130,23 +130,29 @@ def top(tracking,since,until,timeline='applications',query='',group_by='day',lim
     selected=sorted(by_name,key=lambda name:(-seconds([[r['start'],r['end']] for r in by_name[name]]),name))[:limit]
     keys=bucket_keys(since,until,group_by)
     series=[{'name':name,'color':by_name[name][0]['color'],'values':aggregate(by_name[name],keys,group_by)} for name in selected]
+    if _ranges is not None:_ranges.extend(intervals([[r['start'],r['end']] for r in by_name[name]]) for name in selected)
     return result(since,until,definition,keys,series)
 
 
-def render(tracking,since,until,value):
+def _render(tracking,since,until,value,_ranges):
     since,until=bounds(since,until);definition=validate_definition(value);kind=definition['type'];group_by=definition['group_by']
     keys=bucket_keys(since,until,group_by)
+    context_days=tracking.day_statistics(since,until)
+    context={'days':context_days,'summary':{'active_seconds':sum(d['active'] for d in context_days),
+             'tagged_seconds':sum(d['tagged'] for d in context_days),'untagged_seconds':sum(d['untagged'] for d in context_days),
+             'recorded_days':sum(d['active']>0 for d in context_days),'calendar_days':len(context_days)}}
     if kind=='top':
-        report=top(tracking,since,until,definition['timeline'],definition['query'],group_by,definition['limit'],folder=definition['folder'])
-        return {**report,'name':definition['name'],'chart_type':definition['chart_type'],'show_average':definition['show_average']}
+        report=top(tracking,since,until,definition['timeline'],definition['query'],group_by,definition['limit'],folder=definition['folder'],_ranges=_ranges)
+        return {**report,**context,'name':definition['name'],'chart_type':definition['chart_type'],'show_average':definition['show_average']}
     if kind=='custom':
         series=[]
         for entry in definition['series']:
             combined=' AND '.join('('+q+')' for q in [definition['query'],entry['query']] if q)
             rows=source_rows(tracking,since,until,{**entry,'query':combined})
+            _ranges.append(intervals([[r['start'],r['end']] for r in rows]))
             series.append({'name':entry['name'],'color':entry['color'],'values':aggregate(rows,keys,group_by)})
-        return result(since,until,definition,keys,series)
-    days=tracking.day_statistics(since,until,definition['query'])
+        return result(since,until,definition,keys,series,**context)
+    days=tracking.day_statistics(since,until,definition['query']) if definition['query'] else context_days
     grouped={key:[d for d in days if bucket_key(dt.date.fromisoformat(d['day']),group_by)==key] for key in keys}
     if kind=='duration':
         def clock(at):
@@ -167,7 +173,57 @@ def render(tracking,since,until,value):
     else:
         series=[{'name':'已标记','color':'#30a46c','values':[sum(d['tagged'] for d in grouped[k]) for k in keys]},
                 {'name':'未标记','color':'#e18a12','values':[sum(d['untagged'] for d in grouped[k]) for k in keys]}]
-    return result(since,until,definition,keys,series,days=days)
+    active=intervals([[r['start'],r['end']] for r in source_rows(tracking,since,until,{'timeline':'computer','groups':['Active'],'query':definition['query']})])
+    if kind=='untagged':
+        tagged=[[r['start'],r['end']] for r in tracking.tags(since,until)]
+        _ranges.extend([intersect(active,tagged),subtract(active,tagged)])
+    else:_ranges.extend([active for _ in series])
+    return result(since,until,definition,keys,series,**{**context,'days':days})
+
+
+def render(tracking,since,until,value):
+    definition=validate_definition(value)
+    ranges=[];report=_render(tracking,since,until,definition,ranges)
+    report['snapshot']=tracking.report_snapshots.put('insight',{'report':report,'definition':definition,'ranges_by_series':ranges})
+    return report
+
+
+def inspect(tracking,snapshot,series,bucket=None):
+    """Resolve a chart selection using its server-side definition, not a guessed text query."""
+    from .tracking_find import record_items,page
+    try:saved=tracking.report_snapshots.get(snapshot,'insight')
+    except PolicyError:raise PolicyError('统计结果已失效，请刷新图表后重试') from None
+    report=saved['report'];definition=saved['definition']
+    if type(series) is not int or not 0<=series<len(report['series']):raise PolicyError('请选择有效的统计系列')
+    if bucket is not None and (type(bucket) is not int or not 0<=bucket<len(report['buckets'])):raise PolicyError('请选择有效的统计日期')
+    since,until=report['since'],report['until']
+    if bucket is not None and definition['group_by']!='none':
+        date=dt.datetime.fromtimestamp(since).date();days=[]
+        while dt.datetime.combine(date,dt.time()).timestamp()<until:
+            if bucket_key(date,definition['group_by'])==report['buckets'][bucket]:days.append(date)
+            date+=dt.timedelta(days=1)
+        if not days:raise PolicyError('统计日期已失效，请刷新')
+        since=max(since,dt.datetime.combine(days[0],dt.time()).timestamp())
+        until=min(until,dt.datetime.combine(days[-1]+dt.timedelta(days=1),dt.time()).timestamp())
+    kind=definition['type'];entry=report['series'][series]
+    if kind=='top':selection={**definition}
+    elif kind=='custom':
+        selection={**definition['series'][series]}
+        selection['query']=' AND '.join('('+q+')' for q in [definition['query'],selection['query']] if q)
+    else:selection={'timeline':'computer','groups':['Active'],'query':definition['query']}
+    # Match on the original report interval first. Clipping before a duration
+    # predicate would lose a matching event that straddles a bucket boundary.
+    matched=source_rows(tracking,report['since'],report['until'],selection)
+    if kind=='top':matched=[r for r in matched if r['group_name'].casefold()==entry['name'].casefold()]
+    coverage=intersect(saved['ranges_by_series'][series],[[since,until]]);rows=[]
+    for row in matched:
+        for a,b in intersect([[row['start'],row['end']]],coverage):rows.append({**row,'start':a,'end':b,'seconds':b-a})
+    items=record_items(rows)
+    # The search snapshot freezes this inspection for paging, export and tagging.
+    value={'definition':{'since':since,'until':until,'timeline':selection['timeline'],'query':selection.get('query',''),'untagged':kind=='untagged' and series==1},
+           'items':items,'errors':[],'seconds':seconds([[r['start'],r['end']] for r in items])}
+    key=tracking.report_snapshots.put('search',value)
+    return page(tracking,key)
 
 
 def report_table(report):
