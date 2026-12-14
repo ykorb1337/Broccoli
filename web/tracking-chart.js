@@ -12,9 +12,45 @@
   if(value==null)return '—';if(unit==='days')return Number(value.toFixed(2))+' 天';
   const n=Math.round(Math.max(0,value)),hours=Math.floor(n/3600),minutes=String(Math.floor(n%3600/60)).padStart(2,'0'),seconds=String(n%60).padStart(2,'0');return `${hours}:${minutes}:${seconds}`;
  }
- function geometry(report){
-  const count=report.buckets.length,series=report.series,width=Math.min(12000,Math.max(640,count*42,count*Math.min(140,series.length*10))),height=260;
-  const box={left:64,right:width-18,top:20,bottom:212},span=box.right-box.left,step=span/Math.max(1,count);
+ // Keep stored group colours whenever distinguishable. Reassign close neighbours
+ // only on this chart, including its ranking, tooltip and image export.
+ function distinctSeries(series){
+  const choices=['#007aff','#e07715','#139b78','#bf52cc','#e14962','#558337','#5e5ce6','#9a6344','#159ab8','#907b12'];
+  const rgb=c=>c.slice(1).match(/../g).map(x=>parseInt(x,16));
+  const used=[];
+  function distance(c){
+   const [r,g,b]=rgb(c);
+   return Math.min(...used.map(([x,y,z])=>(r-x)**2+(g-y)**2+(b-z)**2));
+  }
+  return series.map(item=>{
+   let color=item.color;
+   if(!/^#[a-f0-9]{6}$/i.test(color))return item;
+   if(distance(color)<85**2){
+    const best=choices.reduce((a,b)=>distance(a)>=distance(b)?a:b);
+    if(distance(best)>distance(color))color=best;
+   }
+   used.push(rgb(color));
+   return {...item,color};
+  });
+ }
+ function axisLabel(value,unit,maximum){
+  if(unit==='days')return format(value,unit);
+  if(unit==='clock')return format(value,unit).slice(0,-3);
+  if(value===0)return '0';
+  const [scale,suffix]=maximum>=3600?[3600,'小时']:maximum>=240?[60,'分钟']:[1,'秒'];
+  return Number((value/scale).toFixed(2))+suffix;
+ }
+ function bucketLabel(key,group){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(key))return key;
+  const d=new Date(key+'T12:00:00'),md=(d.getMonth()+1)+'/'+d.getDate();
+  return group==='day'?md+' 周'+'日一二三四五六'[d.getDay()]:group==='week'?md+' 起':md;
+ }
+ function geometry(report,size){
+  const count=report.buckets.length,series=report.series;
+  const bucketWidth=report.chart_type==='line'?15:Math.max(26,Math.min(520,series.length*5.8));
+  const width=size?Math.min(24000,Math.max(size.width,82+count*bucketWidth)):Math.min(12000,Math.max(640,count*42,count*Math.min(140,series.length*10)));
+  const height=size?Math.max(124,size.height):260;
+  const box={left:64,right:width-18,top:20,bottom:height-(size?35:48)},span=box.right-box.left,step=span/Math.max(1,count);
   let maximum=1;for(const item of series)for(const value of item.values)if(valid(value))maximum=Math.max(maximum,value);
   if(report.show_average)for(const item of series)if(valid(item.average))maximum=Math.max(maximum,item.average);
   if(series.some(v=>v.unit==='clock'))maximum=Math.max(maximum,86400);
@@ -24,27 +60,36 @@
    const step=steps.find(v=>v>=maximum/4)||Math.pow(10,Math.ceil(Math.log10(maximum/4)));maximum=Math.ceil(maximum/step)*step;
   }
   const y=value=>box.bottom-(box.bottom-box.top)*value/maximum;
+  const slot=Math.min(52,step*.82/Math.max(1,series.length)),gap=Math.min(3,slot*.2);
   const points=series.map((item,index)=>({name:item.name,color:ink(item.color,'#007aff'),unit:item.unit||'seconds',average:item.average,
-   points:item.values.map((value,i)=>valid(value)?{value,bucket:report.buckets[i],x:box.left+(i+.5)*step,y:y(value),
-     left:box.left+i*step+step*.1+index*(step*.8/Math.max(1,series.length)),width:step*.8/Math.max(1,series.length),height:box.bottom-y(value)}:null)}));
+   points:item.values.map((value,i)=>valid(value)?{value,index:i,bucket:report.buckets[i],x:box.left+(i+.5)*step,y:y(value),
+     left:box.left+(i+.5)*step+(index-series.length/2)*slot+gap/2,width:slot-gap,height:box.bottom-y(value)}:null)}));
   return {width,height,box,step,maximum,points,y};
  }
- function svg(report,palette={},interactive=false){
-  const p=geometry(report),{box}=p,foreground=ink(palette.ink,'#1d1d1f'),muted=ink(palette.muted,'#6e6e73'),line=ink(palette.line,'#e5e5e7'),background=ink(palette.background,'#ffffff');
-  const axes=Array.from({length:5},(_,i)=>{const value=p.maximum*i/4,y=p.y(value);return `<path d="M${box.left} ${y}H${box.right}" stroke="${line}"/><text x="${box.left-8}" y="${y+4}" fill="${muted}" text-anchor="end">${esc(format(value,report.series[0]?.unit))}</text>`;}).join('');
-  const labels=report.buckets.map((key,i)=>i%Math.max(1,Math.ceil(report.buckets.length/10))===0||i===report.buckets.length-1?`<text x="${box.left+(i+.5)*p.step}" y="238" fill="${muted}" text-anchor="middle">${esc(key)}</text>`:'').join('');
+ function svg(report,palette={},interactive=false,size){
+  const p=geometry(report,size),{box}=p,foreground=ink(palette.ink,'#1d1d1f'),muted=ink(palette.muted,'#6e6e73'),line=ink(palette.line,'#e5e5e7'),background=ink(palette.background,'#ffffff');
+  const ticks=report.series[0]?.unit==='days'?[4,3,2,1].find(n=>p.maximum%n===0||p.maximum>=8):4;
+  const axes=Array.from({length:ticks+1},(_,i)=>{const value=p.maximum*i/ticks,y=p.y(value);return `<path d="M${box.left} ${y}H${box.right}" stroke="${line}"/><text x="${box.left-8}" y="${y+4}" fill="${muted}" text-anchor="end">${esc(axisLabel(value,report.series[0]?.unit,p.maximum))}</text>`;}).join('');
+  const stride=Math.max(1,Math.ceil((interactive?65:78)/p.step));
+  const labels=report.buckets.map((key,i)=>{
+   if((report.buckets.length-1-i)%stride)return '';
+   const x=Math.min(p.width-(interactive?36:42),box.left+(i+.5)*p.step);
+   return `<text x="${x}" y="${box.bottom+23}" fill="${muted}" text-anchor="middle">${esc(interactive?bucketLabel(key,report.group_by):key)}</text>`;
+  }).join('');
+  const bands=interactive?report.buckets.map((_,i)=>`<rect class="mt-chart-band" data-bucket="${i}" x="${box.left+i*p.step}" y="${box.top}" width="${p.step}" height="${box.bottom-box.top}" fill="transparent"/>`).join(''):'';
   const plots=p.points.map((item,seriesIndex)=>{
-   const target=point=>interactive?`data-mt="report-point" data-series="${report.series[seriesIndex].source_index??seriesIndex}" data-bucket="${report.buckets.indexOf(point.bucket)}" role="button"`:'';
+   const source=Number.isInteger(report.series[seriesIndex].source_index)?report.series[seriesIndex].source_index:seriesIndex;
+   const target=point=>interactive?`data-mt="report-point" data-series="${source}" data-bucket="${point.index}" role="button" aria-haspopup="menu"`:'';
    const label=point=>`${item.name} · ${point.bucket} · ${format(point.value,item.unit)}`;
    let marks='';
    if(report.chart_type==='line'){
     let path='';for(const point of item.points){if(!point){if(path)marks+=`<path class="mt-chart-line" d="${path}" fill="none" stroke="${item.color}" stroke-width="2"/>`;path='';}else path+=(path?'L':'M')+point.x+' '+point.y+' ';}if(path)marks+=`<path class="mt-chart-line" d="${path}" fill="none" stroke="${item.color}" stroke-width="2"/>`;
-    marks+=item.points.filter(Boolean).map(point=>`<circle ${target(point)} tabindex="0" aria-label="${esc(label(point))}" cx="${point.x}" cy="${point.y}" r="3" fill="${item.color}"><title>${esc(label(point))}</title></circle>`).join('');
-   }else marks=item.points.filter(Boolean).map(point=>`<rect ${target(point)} tabindex="0" aria-label="${esc(label(point))}" x="${point.left}" y="${point.y}" width="${point.width}" height="${point.height}" rx="2" fill="${item.color}"><title>${esc(label(point))}</title></rect>`).join('');
+    marks+=item.points.filter(Boolean).map(point=>`<circle ${target(point)} tabindex="0" aria-label="${esc(label(point))}" cx="${point.x}" cy="${point.y}" r="3" fill="${item.color}">${interactive?'':'<title>'+esc(label(point))+'</title>'}</circle>`).join('');
+   }else marks=item.points.filter(Boolean).map(point=>`<rect ${target(point)} tabindex="0" aria-label="${esc(label(point))}" x="${point.left}" y="${point.y}" width="${point.width}" height="${point.height}" rx="2" fill="${item.color}">${interactive?'':'<title>'+esc(label(point))+'</title>'}</rect>`).join('');
    if(report.show_average&&valid(item.average))marks+=`<path class="mt-chart-average" d="M${box.left} ${p.y(item.average)}H${box.right}" fill="none" stroke="${item.color}" stroke-width="1.3" stroke-dasharray="5 4"><title>${esc(item.name+' 平均 '+format(item.average,item.unit))}</title></path>`;
-   return `<g data-series="${esc(item.name)}">${marks}</g>`;
+   return `<g data-index="${source}" data-series="${esc(item.name)}">${marks}</g>`;
   }).join('');
-  return `<svg xmlns="http://www.w3.org/2000/svg" class="mt-chart-svg" role="${interactive?'group':'img'}" aria-label="${esc(report.name||'使用统计图表')}" width="${p.width}" height="${p.height}" viewBox="0 0 ${p.width} ${p.height}" style="font:12px -apple-system,BlinkMacSystemFont,sans-serif"><title>${esc(report.name||'使用统计图表')}</title><rect width="100%" height="100%" fill="${background}"/>${axes}${labels}${plots}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" class="mt-chart-svg" role="${interactive?'group':'img'}" aria-label="${esc(report.name||'使用统计图表')}" width="${p.width}" height="${p.height}" viewBox="0 0 ${p.width} ${p.height}" style="font:12px -apple-system,BlinkMacSystemFont,sans-serif">${interactive?'':'<title>'+esc(report.name||'使用统计图表')+'</title>'}<rect width="100%" height="100%" fill="${background}"/>${axes}${labels}${bands}${plots}</svg>`;
  }
  function html(report,palette,interactive=false){
   if(!report.series.length)return '<div class="mt-empty">这段时间暂无统计记录</div>';
@@ -67,5 +112,5 @@
    return await new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error('无法生成图表图片')),type,.95));
   }finally{URL.revokeObjectURL(url);}
  }
- const exported={format,geometry,svg,html,image,spanSVG,spanGeometry};if(typeof module!=='undefined'&&module.exports)module.exports=exported;else window.HotTurkeyChart=exported;
+ const exported={distinctSeries,axisLabel,bucketLabel,format,geometry,svg,html,image,spanSVG,spanGeometry};if(typeof module!=='undefined'&&module.exports)module.exports=exported;else window.HotTurkeyChart=exported;
 })();

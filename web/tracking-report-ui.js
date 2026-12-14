@@ -16,7 +16,8 @@ window.HotTurkeyReportUI={create({model,apiCall,load,render,attr,button,select,n
   if(!extra.loaded){const [saved,folders]=await Promise.all([apiCall('entities?kind=reports'),apiCall('entities?kind=folders')]);if(ticket!==readSequence||!active())return;extra.saved=saved.items;extra.folders=folders.items;extra.loaded=true;}
   const value=definition(),report=await apiCall('reports/render',{since,until,definition:value});
   if(ticket!==readSequence||!active())return;
-  selectedSeries=null;selectedBucket=null;return {...report,definition:value};
+  selectedSeries=null;selectedBucket=null;
+  return {...report,definition:value};
  }
  function palette(){const s=getComputedStyle(document.body);return {ink:s.getPropertyValue('--ink').trim(),muted:s.getPropertyValue('--muted').trim(),line:s.getPropertyValue('--line').trim(),background:s.getPropertyValue('--panel').trim()};}
  function toolbar(){
@@ -24,8 +25,18 @@ window.HotTurkeyReportUI={create({model,apiCall,load,render,attr,button,select,n
   return `${button('report-range-prev','‹','aria-label="上一统计周期"')}<label class="mt-range-label"><span>从</span><input id="mt-report-from" type="date" aria-label="统计开始日期" value="${date(start)}"></label><label class="mt-range-label"><span>至</span><input id="mt-report-through" type="date" aria-label="统计结束日期" value="${date(end)}"></label>${button('report-range-next','›','aria-label="下一统计周期"')}${select('mt-period',{1:'当天',7:'最近 7 天',30:'最近 30 天',90:'最近 90 天',365:'最近一年',...(model.reportFrom?{custom:'自选日期'}:{})},model.reportFrom?'custom':model.period)}<span class="grow"></span>${button('export','导出统计',model.loading?'disabled':'')}`;
  }
  function metric(label,value,note){return `<div class="mt-metric" title="${attr(note)}"><span>${label}</span><strong>${attr(value)}</strong><small>${attr(note)}</small></div>`;}
+ // Keep raw report data unchanged for CSV, JSON and snapshot lookups.
+ let cachedReport=null,displayReport=null;
+ function display(r){
+  if(r!==cachedReport){
+   cachedReport=r;
+   displayReport=r.type==='top'?{...r,series:HotTurkeyChart.distinctSeries(r.series)}:r;
+  }
+  return displayReport;
+ }
  function html(){
-  const r=model.report;if(!r)return '';
+  if(!model.report)return '';
+  const r=display(model.report);
   const facts=r.summary||{},total=facts.active_seconds??0,tagged=facts.tagged_seconds??0,days=facts.recorded_days??0,coverage=total?Math.round(tagged/total*100):0;
   const tabs=`<div class="mt-report-tabs" role="tablist" aria-label="统计图表">${button('chart-default','探索',`role="tab" aria-selected="${!extra.id}"`)}${extra.saved.map(v=>button('chart-select',attr(v.name),`data-id="${attr(v.id)}" role="tab" aria-selected="${v.id===extra.id}"`)).join('')}${button('chart-new','＋','aria-label="新建统计图表"')}<span class="grow"></span>${button('chart-save','保存图表')}${extra.id?button('chart-rename','重命名')+button('chart-remove','删除图表'):''}</div>`;
   const presets=`<div class="mt-insight-modes" role="group" aria-label="分析内容">${Object.entries(kinds).map(([kind,label])=>button('report-mode',label,`data-kind="${kind}" aria-pressed="${model.reportType===kind}"`)).join('')}</div>`;
@@ -35,14 +46,25 @@ window.HotTurkeyReportUI={create({model,apiCall,load,render,attr,button,select,n
   const series=model.reportType==='custom'?`<div class="mt-custom-series">${extra.series.map((s,i)=>`<div><span class="mt-color" style="--item-color:${attr(s.color||'#007aff')}"></span>${button('series-edit',attr(s.name),`data-index="${i}"`)}${button('series-remove','移除',`data-index="${i}" aria-label="移除 ${attr(s.name)}"`)}</div>`).join('')}${button('series-add','＋ 添加系列')}</div>`:'';
   const table=`<div class="mt-table-scroll"><table class="mt-insight-table"><thead><tr><th>日期</th>${r.series.map((v,i)=>`<th>${button('report-series',attr(v.name),`data-series="${i}"`)}</th>`).join('')}</tr></thead><tbody>${r.table.map((row,b)=>`<tr><td>${attr(row[0])}</td>${row.slice(1).map((v,i)=>`<td>${v===null?'—':button('report-point',attr(HotTurkeyChart.format(v,r.series[i].unit)),`data-series="${i}" data-bucket="${b}" aria-label="查看 ${attr(r.series[i].name)} ${attr(row[0])}"`)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
   const ranking=r.series.map((v,i)=>({v,i})).sort((a,b)=>(b.v.total??b.v.average??0)-(a.v.total??a.v.average??0)),max=Math.max(1,...ranking.map(({v})=>v.total??v.average??0));
-  const rankHTML=`<section class="mt-insight-ranking"><div class="mt-section-label">${model.reportType==='top'?'使用排行':'统计系列'}<small>点击查看</small></div>${ranking.map(({v,i},n)=>button('report-series',`<span class="mt-rank-index">${n+1}</span><span class="mt-rank-main"><span><i style="background:${attr(v.color)}"></i>${attr(v.name)}</span><span class="mt-rank-meter"><i style="width:${Math.max(0,(v.total??v.average??0)/max*100)}%;background:${attr(v.color)}"></i></span></span><strong>${attr(HotTurkeyChart.format(v.total??v.average,v.unit))}</strong>`,`data-series="${i}" aria-pressed="${selectedSeries===i}"`,'mt-rank-row')).join('')||'<p class="mt-empty">暂无分组</p>'}</section>`;
-  const info=selectedSeries!==null&&r.series[selectedSeries]?inspectHTML(r,selectedSeries,selectedBucket):`<div class="mt-insight-hint"><span aria-hidden="true">↗</span><div>选择图中的数据点或右侧分组<small>查看数值，并追溯到对应的活动记录。</small></div></div>`;
+  const rankHTML=`<section class="mt-insight-ranking"><div class="mt-section-label">${model.reportType==='top'?'使用排行':'统计系列'}</div>${ranking.map(({v,i},n)=>button('report-series',`<span class="mt-rank-index">${n+1}</span><span class="mt-rank-main"><span><i style="background:${attr(v.color)}"></i>${attr(v.name)}</span><span class="mt-rank-meter"><i style="width:${Math.max(0,(v.total??v.average??0)/max*100)}%;background:${attr(v.color)}"></i></span></span><strong>${attr(HotTurkeyChart.format(v.total??v.average,v.unit))}</strong>`,`data-series="${i}" aria-haspopup="menu" title="${attr(v.name)}" aria-pressed="${selectedSeries===i}"`,'mt-rank-row')).join('')||'<p class="mt-empty">暂无分组</p>'}</section>`;
+  const info=selectionHTML(r);
   const note={top:'按实际记录汇总；不同时间线的重叠时间不相加。',duration:'开始与结束表示每天的首末活跃时间，期间可能包含离开时间。',attendance:'按首末活跃时间之间的跨度判断出勤，不代表连续工作。',untagged:'已标记与未标记均以手动标签覆盖的活跃时间计算。',custom:'各系列可独立设置时间线与筛选条件，重叠的系列分别计算。'}[model.reportType];
   const noData=!r.series.length||!r.series.some(v=>v.values.some(n=>n!==null&&n>0));
   const empty=`<div class="mt-work-empty"><span class="mt-empty-symbol" aria-hidden="true">▥</span><h3>${model.reportType==='custom'&&!r.series.length?'添加想要比较的系列':'这个范围没有匹配的记录'}</h3><p>${model.reportType==='custom'?'选择应用、网站或标签，放在同一张图表中比较。':'可更换日期、时间线或清除筛选条件。'}</p>${button(model.reportType==='custom'?'series-add':'report-reset',model.reportType==='custom'?'添加系列':'清除筛选','','subtle')}</div>`;
-  const chart=extra.display==='table'?table:noData?empty:r.type==='duration'&&r.group_by==='day'?daySpansHTML(r):HotTurkeyChart.html(r.type==='duration'?{...r,series:r.series.slice(2).map(v=>({...v,source_index:2}))}:r,palette(),true);
+  const chart=extra.display==='table'?table:noData?empty:r.type==='duration'&&r.group_by==='day'?daySpansHTML(r):typeof ResizeObserver==='undefined'?HotTurkeyChart.html(plotReport(r),palette(),true):'<div class="mt-chart-scroll"></div>';
   return `<section class="mt-report mt-insights">${tabs}<div class="mt-insight-overview"><header class="mt-work-heading"><div><h2>${attr(extra.id?extra.name:kinds[model.reportType])}</h2><p>${note}</p></div></header><div class="mt-metrics">${metric('活跃时间',HotTurkeyChart.format(total),'所选日期范围')}${metric('日均活跃',HotTurkeyChart.format(days?total/days:0),days+' 个有记录的日期')}${metric('手动标签覆盖',coverage+'%',HotTurkeyChart.format(tagged)+' 已标记')}</div>${presets}</div>${controls}${options}${series}<div class="mt-insight-visual"><div class="mt-insight-plot">${chart}</div>${rankHTML}</div><div class="mt-insight-detail" aria-live="polite">${info}</div></section>`;
  }
+ function selectionHTML(r){
+  if(selectedSeries!==null&&r.series[selectedSeries])return inspectHTML(r,selectedSeries,selectedBucket);
+  if(r.type==='top'&&r.series.length&&r.buckets.length>1){
+   let best=0,index=null,bucket=null;
+   r.series.forEach((v,i)=>v.values.forEach((n,b)=>{if(n>best){best=n;index=i;bucket=b;}}));
+   if(index!==null){
+    const item=r.series[index],period={day:'单日',week:'单周',month:'单月',year:'单年'}[r.group_by]||'';
+    return `<div class="mt-insight-point"><span class="mt-color" style="--item-color:${attr(item.color)}"></span><div><strong>${attr(item.name)}</strong><small>${period}峰值 · ${attr(HotTurkeyChart.bucketLabel(r.buckets[bucket],r.group_by))}</small></div><b>${HotTurkeyChart.format(best,item.unit)}</b><span class="grow"></span>${button('report-point','定位峰值',`data-series="${index}" data-bucket="${bucket}"`,'subtle')}</div>`;
+   }
+  }
+  return `<div class="mt-insight-hint"><span aria-hidden="true">↗</span><div>选择图中的数据点或右侧分组<small>查看数值，并追溯到对应的活动记录。</small></div></div>`;}
  function daySpansHTML(r){
   const clock=at=>{const d=new Date(at*1000);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');};
   return `<div class="mt-day-spans"><div class="mt-day-span-axis"><span>日期</span><div><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div><span>活跃时间</span></div>${r.days.map(d=>{
@@ -107,7 +129,7 @@ window.HotTurkeyReportUI={create({model,apiCall,load,render,attr,button,select,n
   const control=q('[data-mt=report-export-submit]',modal);if(control)control.disabled=true;
   try{
    if(format==='json'&&!usage){if(!owns())return;await closeForDownload();if(authorized()){const value=report.snapshot?{...report}:report;if(report.snapshot)delete value.snapshot;download(name+'.json',value);}return;}
-   if(format==='jpeg'){const blob=await HotTurkeyChart.image(report,palette());if(!owns())return;await closeForDownload();if(authorized())saveBlob(blob,name+'.jpg');return;}
+   if(format==='jpeg'){const blob=await HotTurkeyChart.image(display(report),palette());if(!owns())return;await closeForDownload();if(authorized())saveBlob(blob,name+'.jpg');return;}
    const payload=usage?{kind:'timesheet-usage',snapshot:report.snapshot}:{kind:view==='timesheet'?'timesheet':'report',since:report.since,until:report.until,definition:report.definition,...(view==='timesheet'&&report.snapshot?{snapshot:report.snapshot}:{})};
    const response=await fetch('/api/tracking/export',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json','X-HotTurkey-Session':auth},body:JSON.stringify({...payload,format})});
    if(!owns())return;
@@ -119,8 +141,8 @@ window.HotTurkeyReportUI={create({model,apiCall,load,render,attr,button,select,n
   if(op==='report-options'){showOptions=!showOptions;return render();}
   if(op==='report-display'){extra.display=element.dataset.value;return render();}
   if(op==='report-mode'){if(!kinds[element.dataset.kind])return;model.reportType=element.dataset.kind;extra.id=null;extra.name=kinds[model.reportType];return load();}
-  if(op==='report-series'||op==='report-point'){seriesSequence++;const i=Number(element.dataset.series),b=op==='report-point'?Number(element.dataset.bucket):null;if(!Number.isInteger(i)||!model.report?.series[i]||b!==null&&(!Number.isInteger(b)||b<0||b>=model.report.buckets.length))return;selectedSeries=i;selectedBucket=b;return render();}
-  if(op==='report-clear-point'){seriesSequence++;selectedSeries=null;selectedBucket=null;return render();}
+  if(op==='report-series'||op==='report-point'){const i=Number(element.dataset.series),b=op==='report-point'?Number(element.dataset.bucket):null;if(!Number.isInteger(i)||!model.report?.series[i]||b!==null&&(!Number.isInteger(b)||b<0||b>=model.report.buckets.length))return;const reveal=element.closest?.('.mt-insight-detail');selectPoint(i,b);if(reveal)revealPoint(i,b);return;}
+  if(op==='report-clear-point'){return selectPoint(null,null);}
   if(op==='report-drill')return inspectSelection();
   if(op==='report-reset'){model.query='';extra.folder='';return load();}
   if(op==='report-range-prev'||op==='report-range-next'){
@@ -161,5 +183,138 @@ window.HotTurkeyReportUI={create({model,apiCall,load,render,attr,button,select,n
   return load();
  }
  document.addEventListener('input',event=>{if(event.target.id==='mt-series-search'){const needle=event.target.value.toLocaleLowerCase();qa('[data-group-name]',modal).forEach(v=>v.hidden=!v.dataset.groupName.includes(needle));}});
- return {read,html,toolbar,suspend(){readSequence++;seriesSequence++;exportSequence++;saveSequence++;Object.assign(extra,{loaded:false,saved:[],folders:[],id:null,name:'应用使用',series:[],folder:''});selectedSeries=null;selectedBucket=null;},afterRender(){qa('.mt-chart-svg [data-mt=report-point]').forEach(point=>{point.classList.toggle('is-muted',selectedSeries!==null&&Number(point.dataset.series)!==selectedSeries);point.classList.toggle('is-selected',selectedSeries!==null&&Number(point.dataset.series)===selectedSeries&&(selectedBucket===null||Number(point.dataset.bucket)===selectedBucket));});},export:exportModal,handles:op=>operations.has(op),action,handlesChange:el=>controls.has(el.id),change,definition};
+ function plotReport(r){
+  if(r.type!=='duration')return r;
+  return {...r,series:r.series.slice(2).map((v,i)=>({...v,source_index:i+2}))};
+ }
+ function menuContext(element){
+  const el=element.closest('[data-mt="report-series"],[data-mt="report-point"]'),report=model.report;
+  if(!el||!active()||model.loading||!report)return null;
+  const index=Number(el.dataset.series),item=report.series[index],bucket=el.dataset.bucket===undefined?null:Number(el.dataset.bucket);
+  if(!item||bucket!==null&&!report.buckets[bucket])return null;
+  const value=bucket===null?item.total??item.average:item.values[bucket];
+  const items=[],add=(id,label,icon,group=0)=>items.push({id,label,icon,group});
+  if(report.snapshot&&value>0)add('inspect','查看活动记录','locate');
+  const pinned=index===selectedSeries&&bucket===selectedBucket;
+  add(pinned?'clear':'pin',pinned?'取消突出显示':'突出显示','select');
+  const peak=item.values.reduce((best,v,i)=>v!=null&&(best===null||v>item.values[best])?i:best,null);
+  if(item.unit!=='clock'&&report.buckets.length>1&&peak!==null&&item.values[peak]>0&&peak!==bucket)
+   add('peak','定位峰值 · '+HotTurkeyChart.bucketLabel(report.buckets[peak],report.group_by),'locate');
+  add('name','复制名称','copy',1);
+  add('value',item.unit==='days'?'复制天数':item.unit==='clock'?'复制时间':'复制时长','copy',1);
+  if(report.buckets.length>1)add('series','复制'+({day:'每日',week:'每周',month:'每月',year:'每年'}[report.group_by]||'分组')+'数据','file',1);
+  return {report,index,bucket,items,peak,value,title:item.name+(bucket===null?'':' · '+report.buckets[bucket])};
+ }
+ async function menuAction(op,{report,index,bucket,peak,value}){
+  const current=()=>active()&&!modal.open&&model.report===report&&!model.loading;
+  if(!current())return;
+  const item=report.series[index],format=v=>HotTurkeyChart.format(v,item.unit);
+  if(op==='clear')return selectPoint(null,null);
+  if(['pin','peak','inspect'].includes(op)){
+   selectPoint(index,op==='peak'?peak:bucket);
+   if(op==='inspect')return inspectSelection();
+   if(op==='peak')revealPoint(index,peak);
+   return;
+  }
+  if(!['name','value','series'].includes(op))return;
+  const text=op==='name'?item.name:op==='value'?format(value):
+   report.buckets.map((key,i)=>[key,item.name,format(item.values[i])].join('\t')).join('\n');
+  if(await HotTurkeyClipboard.write(text,current)&&current())toast('已复制');
+ }
+ let observer=null,tip=null,hoverNode=null;
+ function markSeries(index){
+  for(const group of qa('.mt-chart-svg g[data-index]'))group.classList.toggle('is-muted',index!==null&&Number(group.dataset.index)!==index);
+  for(const row of qa('.mt-rank-row'))row.classList.toggle('is-linked',index!==null&&Number(row.dataset.series)===index);
+ }
+ function clearHover(){
+  if(!hoverNode)return;
+  hoverNode=null;tip?.remove();tip=null;markSeries(selectedSeries);
+  q('.mt-chart-band.is-current')?.classList.remove('is-current');
+ }
+ function revealPoint(index,bucket){
+  q(`.mt-insight-plot [data-series="${index}"][data-bucket="${bucket}"]`)?.scrollIntoView({block:'nearest',inline:'center'});
+  q(`.mt-rank-row[data-series="${index}"]`)?.scrollIntoView({block:'nearest'});
+ }
+ function selectPoint(index,bucket){
+  seriesSequence++;selectedSeries=index;selectedBucket=bucket;
+  clearHover();
+  const detail=q('.mt-insight-detail');
+  if(!detail)return render();
+  detail.innerHTML=selectionHTML(display(model.report));
+  paintSelection();
+ }
+ function paintSelection(){
+  markSeries(selectedSeries);
+  for(const row of qa('.mt-rank-row'))row.setAttribute('aria-pressed',String(Number(row.dataset.series)===selectedSeries));
+  for(const point of qa('.mt-insight-plot [data-mt=report-point].is-selected'))point.classList.remove('is-selected');
+  if(selectedSeries===null)return;
+  const key=selectedBucket===null?'':`[data-bucket="${selectedBucket}"]`;
+  for(const point of qa(`.mt-insight-plot [data-mt=report-point][data-series="${selectedSeries}"]${key}`))point.classList.add('is-selected');
+ }
+ function tooltipHTML(r,bucket,index){
+  const key=r.buckets[bucket],day=r.group_by==='day'?r.days?.find(d=>d.day===key):null;
+  const label=r.group_by==='week'?key+' 起的一周':key;
+  let rows=plotReport(r).series.map((v,i)=>({v,i:v.source_index??i,value:v.values[bucket]}))
+   .filter(row=>row.value!=null&&(row.value>0||row.i===index))
+   .sort((a,b)=>b.value-a.value);
+  const total=rows.length,pointed=rows.find(row=>row.i===index);
+  rows=rows.slice(0,6);
+  if(pointed&&!rows.includes(pointed))rows[5]=pointed;
+  const span=r.type==='duration'&&day?.first!=null&&day.last!=null?
+   '<small>'+[day.first,day.last].map(at=>new Date(at*1000).toTimeString().slice(0,5)).join(' – ')+' · 活跃 '+HotTurkeyChart.format(day.active)+'</small>':'';
+  return `<header>${attr(label)}</header>${span}`+rows.map(({v,i,value})=>
+    `<div class="${i===index?'is-current':''}"><i style="background:${attr(v.color)}"></i><span>${attr(r.type==='duration'?'首末活动跨度':v.name)}</span><b>${HotTurkeyChart.format(value,v.unit)}</b></div>`).join('')+
+    (!total?'<small>暂无记录</small>':total>rows.length?`<small>另有 ${total-rows.length} 项</small>`:'');
+ }
+ function hover(event){
+  const node=event.target.closest('.mt-rank-row,.mt-chart-band,.mt-insight-plot [data-mt="report-point"]');
+  if(!node){clearHover();return;}
+  if(!active()||modal.open||document.body.dataset.trackingMenu||!model.report)return;
+  const index=node.dataset.series===undefined?null:Number(node.dataset.series);
+  if(hoverNode!==node){
+   clearHover();hoverNode=node;markSeries(index??selectedSeries);
+   if(node.dataset.bucket===undefined)return;
+   const bucket=Number(node.dataset.bucket);
+   q(`.mt-chart-band[data-bucket="${bucket}"]`)?.classList.add('is-current');
+   tip=document.createElement('div');tip.className='mt-chart-tip';tip.setAttribute('role','tooltip');
+   tip.innerHTML=tooltipHTML(display(model.report),bucket,index);
+   node.closest('.mt-insights').append(tip);
+  }
+  if(!tip)return;
+  const rect=node.getBoundingClientRect(),x=event.clientX??rect.left+rect.width/2,y=event.clientY??rect.top;
+  const box=tip.getBoundingClientRect(),zoom=Number(document.body.style.zoom)||1;
+  const edge=node.closest('.mt-insight-plot').getBoundingClientRect().right;
+  const left=x+box.width+24<edge||x<box.width+24?x+14:x-box.width-14;
+  tip.style.left=Math.max(8,Math.min(left,innerWidth-box.width-8))/zoom+'px';
+  tip.style.top=Math.max(8,Math.min(y-22,innerHeight-box.height-8))/zoom+'px';
+ }
+ function afterRender(){
+  observer?.disconnect();observer=null;clearHover();
+  const visual=q('.mt-insight-visual');
+  if(!visual)return;
+  visual.addEventListener('keydown',event=>{
+   if(event.key==='Escape')clearHover();
+   if((event.key==='Enter'||event.key===' ')&&event.target.matches('.mt-chart-svg [data-mt=report-point]')){
+    event.preventDefault();selectPoint(Number(event.target.dataset.series),Number(event.target.dataset.bucket));
+   }
+  });
+  visual.addEventListener('pointermove',hover);
+  visual.addEventListener('focusin',hover);
+  visual.addEventListener('pointerout',e=>{if(hoverNode&&!hoverNode.contains(e.relatedTarget))clearHover();});
+  visual.addEventListener('focusout',clearHover);
+  visual.closest('.mt-insights').addEventListener('scroll',clearHover,true);
+  const scroll=q('.mt-chart-scroll',visual),root=model.report;
+  if(scroll&&typeof ResizeObserver!=='undefined'){
+   observer=new ResizeObserver(([entry])=>{
+    if(!scroll.isConnected||!active()||root!==model.report)return;
+    clearHover();
+    const {width,height}=entry.contentRect;
+    scroll.innerHTML=HotTurkeyChart.svg(plotReport(display(root)),palette(),true,{width:Math.floor(width),height:Math.floor(height)});
+    paintSelection();
+   });
+   observer.observe(scroll);
+  }
+  paintSelection();
+ }
+ return {read,html,toolbar,suspend(){cachedReport=displayReport=null;clearHover();observer?.disconnect();observer=null;readSequence++;seriesSequence++;exportSequence++;saveSequence++;Object.assign(extra,{loaded:false,saved:[],folders:[],id:null,name:'应用使用',series:[],folder:''});selectedSeries=null;selectedBucket=null;},afterRender,menuContext,menuAction,clearHover,export:exportModal,handles:op=>operations.has(op),action,handlesChange:el=>controls.has(el.id),change,definition};
 }};

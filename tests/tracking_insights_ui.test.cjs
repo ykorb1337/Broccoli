@@ -23,5 +23,17 @@ function setup(custom){
  const locked=defer(),l=setup(path=>path==='reports/inspect'?locked.promise:undefined);await l.load();await l.ui.action('report-series',{dataset:{series:'0'}});const old=l.ui.action('report-drill',{});l.ctx.state.authenticated=false;l.ui.suspend();locked.resolve({snapshot:'private'});await old;assert.equal(l.opened.length,0,'locking hides private drill responses');
  const read=defer(),r=setup(path=>path==='reports/render'?read.promise:undefined),reading=r.load();await new Promise(setImmediate);r.ctx.page='overview';read.resolve(r.base);await reading;assert.equal(r.model.report,null,'late report cannot restore a departed page');
  const range=setup();await range.load();range.model.report={...range.model.report,since:new Date(2026,2,7).getTime()/1000,until:new Date(2026,2,9).getTime()/1000};await range.ui.action('report-range-next',{});assert.equal(range.model.reportFrom,'2026-03-09');assert.equal(range.model.day,'2026-03-10','period navigation uses local calendar days across DST');
- console.log('9 insight selection, exact-source drill, filters, privacy, cancellation and calendar navigation checks passed');
+ const m=setup();await m.load();assert(!m.ui.html().includes('点击查看'));assert(m.ui.html().includes('单日峰值'));
+ const menu=dataset=>m.ui.menuContext({closest:()=>({dataset})});
+ const rank=menu({series:'0'});assert.equal(rank.peak,1);assert(rank.items.some(x=>x.id==='inspect'));
+ await m.ui.menuAction('peak',rank);await m.ui.action('report-drill',{});
+ assert.equal(m.calls.at(-1).data.bucket,1);assert.equal(m.calls.at(-1).data.series,0);
+ await m.ui.menuAction('inspect',rank);assert.equal(m.calls.at(-1).data.bucket,null);
+ const cell=menu({series:'1',bucket:'0'});assert(!cell.items.some(x=>x.id==='inspect'));
+ const copied=[];m.ctx.toast=()=>{};m.ctx.HotTurkeyClipboard={write:async value=>copied.push(value)};
+ await m.ui.menuAction('value',cell);assert.equal(copied[0],'0:00:00');
+ await m.ui.menuAction('series',rank);assert.equal(copied[1],'2026-12-01\tEditor\t0:01:00\n2026-12-02\tEditor\t0:02:00');
+ await m.load();const before=m.calls.length;await m.ui.menuAction('inspect',rank);assert.equal(m.calls.length,before);
+ m.ctx.state.authenticated=false;assert.equal(menu({series:'0'}),null);
+ console.log('16 insight selection, exact-source drill, filters, privacy, cancellation and calendar navigation checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});

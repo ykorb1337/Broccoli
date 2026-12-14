@@ -54,39 +54,49 @@ window.HotTurkeyTrackingContext=(()=>{
   return items;
  }
  function create({run,authorized}){
-  let menu=null,origin=null,highlight=null;
+  let menu=null,origin=null,highlight=null,anchor=null;
+  function place(){
+   if(!menu)return;
+   const box=menu.getBoundingClientRect(),zoom=Number(document.body.style.zoom)||1;
+   menu.style.left=Math.max(8,Math.min(anchor.x,innerWidth-box.width-8))/zoom+'px';
+   menu.style.top=Math.max(8,Math.min(anchor.y,innerHeight-box.height-8))/zoom+'px';
+  }
   function close(restore=false){
-   const old=menu;menu=null;delete document.body.dataset.trackingMenu;
+   if(!menu)return;
+   const old=menu,previous=origin;menu=origin=anchor=null;delete document.body.dataset.trackingMenu;
    highlight?.classList.remove('mt-menu-target');highlight=null;
    if(old){if(old.matches(':popover-open'))old.hidePopover();old.remove();}
-   if(restore&&origin?.isConnected)origin.focus({preventScroll:true});
+   if(restore&&previous?.isConnected)previous.focus({preventScroll:true});
   }
-  function show(context,x,y,focus){
-   close();if(!authorized()||!context?.rows?.length)return;
-   origin=focus;menu=document.createElement('div');menu.className='mt-record-menu';menu.setAttribute('popover','auto');menu.setAttribute('role','menu');menu.setAttribute('aria-label',context.title+'的操作');
-   highlight=focus?.closest('.mt-summary-row,.mt-detail-row');highlight?.classList.add('mt-menu-target');
+  function show(context,x,y,focus,items=options(context)){
+   close();if(!authorized()||!items.length)return;
+   anchor={x,y};origin=focus;menu=document.createElement('div');menu.className='mt-record-menu';menu.setAttribute('popover','manual');menu.setAttribute('role','menu');menu.setAttribute('aria-label',context.title+'的操作');
+   highlight=focus?.closest('.mt-summary-row,.mt-detail-row,.mt-rank-row');highlight?.classList.add('mt-menu-target');
    const title=document.createElement('div');title.className='mt-record-menu-title';title.textContent=context.title;menu.append(title);
    let previous=-1;
-   for(const item of options(context)){
+   for(const item of items){
     if(previous>=0&&item.group!==previous){const line=document.createElement('div');line.className='mt-record-menu-divider';line.setAttribute('role','separator');menu.append(line);}previous=item.group;
     const button=document.createElement('button');button.type='button';button.setAttribute('role','menuitem');button.dataset.recordAction=item.id;button.innerHTML=icon(item.icon);const label=document.createElement('span');label.textContent=item.label;button.append(label);if(item.id==='delete')button.className='destructive';
     button.onclick=()=>{close();if(authorized())Promise.resolve(run(item.id,context)).catch(error=>toast(error.message));};menu.append(button);
    }
    const current=menu;menu.addEventListener('toggle',()=>{if(menu===current&&!current.matches(':popover-open'))close();});
    document.body.append(menu);document.body.dataset.trackingMenu='open';menu.showPopover();
-   const box=menu.getBoundingClientRect(),zoom=Number(document.body.style.zoom)||1;
-   menu.style.left=Math.max(8,Math.min(x,innerWidth-box.width-8))/zoom+'px';menu.style.top=Math.max(8,Math.min(y,innerHeight-box.height-8))/zoom+'px';
+   place();
    menu.querySelector('button')?.focus({preventScroll:true});
   }
   document.addEventListener('keydown',event=>{
    if(!menu)return;
+   if(event.key==='Tab'){close(true);return;}
    if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();close(true);return;}
    const keys=['ArrowDown','ArrowUp','Home','End'];if(!keys.includes(event.key))return;
    event.preventDefault();event.stopImmediatePropagation();const buttons=[...menu.querySelectorAll('button')],index=buttons.indexOf(document.activeElement);
    const next=event.key==='Home'?0:event.key==='End'?buttons.length-1:(index+(event.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length;buttons[next]?.focus();
   },true);
-  document.addEventListener('scroll',event=>{if(menu&&!menu.contains(event.target))close();},true);
-  window.addEventListener('resize',()=>close());window.addEventListener('blur',()=>close());
+  // Trackpad inertia and virtual list recycling must not dismiss a menu.
+  document.addEventListener('pointerdown',event=>{if(menu&&!menu.contains(event.target))close();},true);
+  document.addEventListener('focusin',event=>{if(menu&&!menu.contains(event.target))close();},true);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)close();});
+  window.addEventListener('resize',place);window.addEventListener('blur',()=>close());
   return {show,close};
  }
  return {create,resource,records,options,query};
