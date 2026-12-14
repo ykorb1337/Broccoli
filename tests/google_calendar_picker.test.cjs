@@ -6,3 +6,13 @@ assert(!p.field('gc-end','2026-11-01',true).includes('结束时间'));assert(p.z
 assert(p.field('gc-start','2026-11-01T09:30',false,true).includes('disabled'));assert(p.zone('gc-zone','UTC',true).includes('disabled'));assert.equal(p.close(),false);
 const unlock=p.field('lock-until','2026-11-02T22:36',false,false,'解锁');assert(unlock.includes('解锁日期'));assert(unlock.includes('解锁时间'));assert(unlock.includes('22:36'));assert(unlock.includes('value="2026-11-02T22:36"'));
 console.log('5 calendar date/time controls, all-day, searchable zone labels, read-only and close scenarios passed');
+let toolbar;
+c.document.createElement=()=>({dataset:{},setAttribute(key,value){this[key]=value;}});
+const input={type:'date',id:'mt-day',value:'2026-12-13',getAttribute:()=>'统计日期',after(el){toolbar=el;}};
+p.toolbarDate(input);
+assert.equal(input.type,'hidden');
+assert.equal(toolbar.dataset.target,'mt-day');
+assert.equal(toolbar.dataset.gcp,'date');
+assert.equal(toolbar['aria-haspopup'],'dialog');
+assert.equal(toolbar['aria-label'],'统计日期，2026年12月13日');
+assert(toolbar.innerHTML.includes('mt-date-label'));

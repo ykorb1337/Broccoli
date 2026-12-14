@@ -115,5 +115,39 @@ window.HotTurkeyDayData=(()=>{
   for(const [a,b] of clipped){const last=out[out.length-1];if(last&&a-last[1]<step)last[1]=Math.max(last[1],b);else out.push([a,b]);}
   return out;
  }
- return {rootDomain,documentIdentity,groupDocuments,ranges,create,union,intersection,duration,without,viewport,plot,title,sorted,selectionPlot};
+ // Calendar days use local midnights, including 23- and 25-hour days. Build
+ // this once before confirmation so changes in the day view cannot widen it.
+ function deletionPlan({period,kind,day,from,through,selection},now=new Date()){
+  const activity=['computer','applications','documents'];
+  const stored=[...activity,'tags'];
+  const timelines=kind==='all'||kind==='records'?stored:kind==='activity'?activity:
+   stored.includes(kind)?[kind]:kind==='screenshots'?[]:null;
+  if(!timelines)throw Error('请选择要删除的内容');
+  function midnight(key){
+   const d=new Date(key+'T00:00:00');
+   if(!/^\d{4}-\d\d-\d\d$/.test(key)||d.getDate()!==Number(key.slice(-2)))throw Error('请选择有效日期');
+   return d;
+  }
+  function days(first,last){
+   const end=midnight(last);end.setDate(end.getDate()+1);
+   return [[+midnight(first)/1000,+end/1000]];
+  }
+  let ranges;
+  if(period==='selection'){
+   const [[start,end]]=days(day,day);
+   if(!selection?.length||selection.some(([a,b])=>!(a>=start&&b<=end&&b>a)))throw Error('请重新选择当天的时段');
+   ranges=union(selection);
+  }else if(period==='day')ranges=days(day,day);
+  else if(period==='custom')ranges=days(from,through);
+  else if(period==='history')ranges=[[0,+now/1000]];
+  else if(period==='week'||period==='month'){
+   const end=new Date(now);end.setHours(0,0,0,0);end.setDate(end.getDate()+1);
+   const start=new Date(end);start.setDate(start.getDate()-(period==='week'?7:30));
+   ranges=[[+start/1000,+end/1000]];
+  }else throw Error('请选择时间范围');
+  if(ranges.some(([a,b])=>!(b>a)))throw Error('结束日期不能早于开始日期');
+  if(ranges.some(([a,b])=>a<0||b>4102444800))throw Error('日期超出统计支持的范围');
+  return {ranges,timelines,screenshots:kind==='screenshots'||kind==='all'};
+ }
+ return {rootDomain,documentIdentity,groupDocuments,ranges,create,union,intersection,duration,without,viewport,plot,title,sorted,selectionPlot,deletionPlan};
 })();

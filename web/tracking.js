@@ -12,7 +12,7 @@ window.HotTurkeyTracking=(()=>{
  const length=v=>{v=Math.round(Math.max(0,v||0));return `${Math.floor(v/3600)}:${String(Math.floor(v%3600/60)).padStart(2,'0')}:${String(v%60).padStart(2,'0')}`;};
  const dateInput=v=>{const d=new Date(v*1000);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}T${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}:${String(d.getSeconds()).padStart(2,'0')}`;};
  const button=(op,label,extra='',kind='')=>`<button type="button" data-mt="${op}" ${extra} class="${kind}">${label}</button>`;
- const selectLabels={'mt-activity-export-timeline':'导出内容','mt-activity-export-format':'导出格式','mt-timeline':'时间线','mt-summary-kind':'汇总类型','mt-chart-type':'统计类型','mt-group-by':'日期分组','mt-period':'日期范围','mt-displays':'截图显示器','mt-image-format':'截图格式','mt-image-quality':'截图清晰度','mt-delete-kind':'删除范围','mt-report-timeline':'统计时间线','mt-report-folder':'统计文件夹','mt-chart-style':'图表类型','mt-report-display':'显示图表或表格','mt-new-chart-type':'新图表类型','mt-series-timeline':'系列时间线','mt-series-match':'标签匹配方式','mt-export-format':'统计导出格式'};
+ const selectLabels={'mt-activity-export-timeline':'导出内容','mt-activity-export-format':'导出格式','mt-timeline':'时间线','mt-summary-kind':'汇总类型','mt-chart-type':'统计类型','mt-group-by':'日期分组','mt-period':'日期范围','mt-displays':'截图显示器','mt-image-format':'截图格式','mt-image-quality':'截图清晰度','mt-delete-period':'时间范围','mt-delete-kind':'删除内容','mt-report-timeline':'统计时间线','mt-report-folder':'统计文件夹','mt-chart-style':'图表类型','mt-report-display':'显示图表或表格','mt-new-chart-type':'新图表类型','mt-series-timeline':'系列时间线','mt-series-match':'标签匹配方式','mt-export-format':'统计导出格式'};
  const select=(id,values,current)=>`<select id="${id}" aria-label="${selectLabels[id]||'统计选项'}">${Object.entries(values).map(([v,label])=>`<option value="${attr(v)}" ${v===String(current)?'selected':''}>${label}</option>`).join('')}</select>`;
  const apiCall=(path,data)=>api('tracking/'+path,data);
  const available=()=>state?.tracking?.version===1;
@@ -103,19 +103,123 @@ window.HotTurkeyTracking=(()=>{
   if(!model.data&&!model.loading){model.error='';load();}
   render();return true;
  }
+ const controlPaths={
+  back:'m12.5 4.5-5.5 5.5 5.5 5.5',forward:'m7.5 4.5 5.5 5.5-5.5 5.5',
+  plus:'M4 10h12M10 4v12',minus:'M4 10h12',
+  trash:'M3 5h14M7 5V3h6v2M5 5l.8 12h8.4L15 5M8 8v6m4-6v6',
+  search:'M14.2 14.2 18 18M15.5 9A6.5 6.5 0 1 1 2.5 9a6.5 6.5 0 1 1 13 0',
+  help:'M7.7 7.3a2.4 2.4 0 0 1 4.8.3c0 1.9-2.5 1.8-2.5 3.7M10 14h.01M18.3 10A8.3 8.3 0 1 1 1.7 10a8.3 8.3 0 0 1 16.6 0'
+ };
+ const controlIcon=name=>`<svg class="mt-control-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="${controlPaths[name]}"/></svg>`;
+ function setupControls(previous){
+  for(const input of qa('.mt-toolbar input[type=date]'))window.HotTurkeyGooglePicker?.toolbarDate(input);
+  const icons={'previous-day':'back','next-day':'forward','report-range-prev':'back','report-range-next':'forward','zoom-out':'minus','zoom-in':'plus'};
+  for(const el of qa('.mt-toolbar>button[data-mt]')){
+   const name=icons[el.dataset.mt];if(!name)continue;
+   el.classList.add('mt-round');el.innerHTML=controlIcon(name);
+  }
+  for(const [first,last,label] of [['previous-day','next-day','切换日期'],['zoom-out','zoom-in','缩放时间线']]){
+   const a=q('.mt-toolbar [data-mt="'+first+'"]'),b=q('.mt-toolbar [data-mt="'+last+'"]');
+   if(!a||!b)continue;
+   const pair=document.createElement('div');pair.className='mt-glass-pair';pair.setAttribute('role','group');pair.setAttribute('aria-label',label);
+   a.before(pair);pair.append(a,b);
+  }
+  const active=q('.mt-view-switch .active');
+  if(!active)return;
+  const rail=active.parentElement;
+  if(previous){
+   // Keep an in-flight animation alive through asynchronous report updates.
+   rail.replaceWith(previous);
+   selectTab(q('[data-value="'+model.view+'"]',previous));
+   return;
+  }
+  const lens=document.createElement('span');lens.className='mt-lens';lens.setAttribute('aria-hidden','true');active.prepend(lens);
+  bindRail(rail,lens);
+ }
+ const still=()=>document.documentElement.classList.contains('reduce-motion')||window.matchMedia('(prefers-reduced-motion:reduce)').matches;
+ function selectTab(tab){
+  if(!tab)return;
+  const rail=tab.parentElement;
+  for(const item of qa('[role=tab]',rail)){
+   item.classList.toggle('active',item===tab);
+   item.setAttribute('aria-selected',String(item===tab));
+  }
+  moveLens(q('.mt-lens',rail),tab);
+ }
+ function moveLens(lens,tab){
+  if(lens.parentElement===tab)return;
+  const previous=lens.getBoundingClientRect();
+  lens.getAnimations?.().forEach(a=>a.cancel());
+  tab.prepend(lens);
+  if(!lens.animate||still())return;
+  const box=lens.getBoundingClientRect(),zoom=Number(document.body.style.zoom)||1;
+  if(!box.width||!previous.width)return;
+  const dx=(previous.left-box.left)/zoom,dy=(previous.top-box.top)/zoom;
+  const ratio=previous.width/box.width;
+  const stretch=Math.min(.55,Math.abs(dx)*.0025+.14);
+  lens.animate([
+   {transform:`translate(${dx}px,${dy}px) scaleX(${ratio})`,opacity:1},
+   {transform:`translate(${dx*.45-box.width/zoom*stretch/2}px,${dy*.45}px) scale(${.55+ratio*.45+stretch},1.14)`,opacity:.64,offset:.36},
+   {transform:`translateX(${-Math.sign(dx)*3}px) scale(.96,1.04)`,opacity:1,offset:.75},
+   {transform:'none',opacity:1}
+  ],{duration:390,easing:'cubic-bezier(.26,.61,.29,1)'});
+ }
+ function bindRail(rail,lens){
+  // Drag the glass across labels, but load a view only when released.
+  let drag=null;
+  rail.addEventListener('pointerdown',e=>{
+   if(e.button!==0||!e.isPrimary||!e.target.closest('[role=tab]'))return;
+   drag={id:e.pointerId,x:e.clientX,y:e.clientY};
+   rail.setPointerCapture(e.pointerId);
+   rail.classList.add('held');
+  });
+  const at=e=>{
+   const tab=document.elementFromPoint(e.clientX,e.clientY)?.closest('[role=tab]');
+   return tab?.parentElement===rail?tab:null;
+  };
+  rail.addEventListener('pointermove',e=>{
+   if(drag?.id!==e.pointerId||Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<3)return;
+   const tab=at(e);if(tab)moveLens(lens,tab);
+  });
+  function finish(e){
+   if(drag?.id!==e.pointerId)return;
+   drag=null;rail.classList.remove('held');
+   const target=e.type==='pointerup'&&at(e);
+   if(target){target.focus({preventScroll:true});target.click();}
+   else moveLens(lens,q('.active',rail));
+  }
+  rail.addEventListener('pointerup',finish);
+  rail.addEventListener('lostpointercapture',finish);
+  rail.addEventListener('pointercancel',finish);
+  rail.addEventListener('click',e=>{
+   const tab=e.target.closest('[role=tab]');if(tab)selectTab(tab);
+  });
+ }
+ document.addEventListener('pointermove',event=>{
+  const el=event.target?.closest?.('.mt-toolbar>button,.mt-date-button,.mt-glass-pair,.mt-view-switch,.mt-filter>button');
+  if(!el||still())return;
+  const rect=el.getBoundingClientRect();
+  if(!rect.width||!rect.height)return;
+  const x=(event.clientX-rect.left)/rect.width,y=(event.clientY-rect.top)/rect.height;
+  el.style.setProperty('--shine-x',Math.round(x*100)+'%');
+  el.style.setProperty('--shine-y',Math.round(y*100)+'%');
+  el.style.setProperty('--shine-angle',Math.round(Math.atan2(y-.5,x-.5)*180/Math.PI+90)+'deg');
+ });
  function render(){
   if(!visible())return;
-  recordMenu?.close();
+  recordMenu?.close();window.HotTurkeyGooglePicker?.closeToolbar();
+  const previous=q('.mt-view-switch');
   const root=q('#content');root.classList.add('tracking-mode');
   const dayView=['day','untagged'].includes(model.view),d=model.data;if(dayView&&d)computeDay();
   const tabs=`<div class="mt-tabs"><div class="mt-view-switch" role="tablist" aria-label="使用统计视图">${Object.entries({day:'日视图',untagged:'未标记时间',timesheet:'工时表',statistics:'统计',search:'高级搜索'}).map(([value,title])=>button('view',title,`data-value="${value}" role="tab" aria-selected="${model.view===value}"`,model.view===value?'active':'')).join('')}</div><span class="grow"></span>${button('clock-setup','计时…')}${button('tag-manager','标签管理')}${button('auto-manager','自动标签')}</div>`;
   const reviewView=model.view==='untagged'&&review,sheet=model.view==='timesheet',exportDisabled=model.queryError||sheet&&(model.sheetDirty||model.loading||model.report?.errors?.length||model.sheetUsage?.active&&(model.sheetUsage.loading||!model.sheetUsage.report))?'disabled':'';
-  const toolbar=model.view==='statistics'&&reports.toolbar?`<div class="mt-toolbar mt-analysis-toolbar">${reports.toolbar()}</div>`:model.view==='search'?`<div class="mt-toolbar">${button('view','返回日视图','data-value="day"')}<span class="grow"></span>${button('query-help','筛选用法')}</div>`:sheet?`<div class="mt-toolbar"><span>标签工时表</span><span class="grow"></span>${button('export','导出',exportDisabled)}</div>`:`<div class="mt-toolbar"><input id="mt-day" aria-label="统计日期" type="date" value="${attr(model.day)}">${button('previous-day','‹','aria-label="前一天" title="前一天"')}${button('next-day','›','aria-label="后一天" title="后一天"')}${button('today','今天')}${reviewView?'':dayView?'<span class="mt-toolbar-divider"></span>'+button('add-tag','＋ 添加标签','','primary')+button('clear-selection','取消选择','title="清除当前时间选择"')+`<span class="grow"></span>${button('zoom-out','−','aria-label="缩小时间线"')}${button('zoom-in','＋','aria-label="放大时间线"')}${button('fit','还原')}`:select('mt-period',{1:'当天',7:'最近 7 天',30:'最近 30 天',90:'最近 90 天',365:'最近一年'},model.period)+`<span class="grow"></span>${button('export','导出')}`}</div>`;
+  const toolbar=model.view==='statistics'&&reports.toolbar?`<div class="mt-toolbar mt-analysis-toolbar">${reports.toolbar()}</div>`:model.view==='search'?`<div class="mt-toolbar">${button('view','返回日视图','data-value="day"')}<span class="grow"></span>${button('query-help','筛选用法')}</div>`:sheet?`<div class="mt-toolbar"><span>标签工时表</span><span class="grow"></span>${button('export','导出',exportDisabled)}</div>`:`<div class="mt-toolbar"><input id="mt-day" aria-label="统计日期" type="date" value="${attr(model.day)}">${button('previous-day','‹','aria-label="前一天" title="前一天"')}${button('next-day','›','aria-label="后一天" title="后一天"')}${button('today','今天')}${reviewView?'':dayView?'<span class="mt-toolbar-divider"></span>'+button('add-tag',controlIcon('plus')+'添加标签','','primary')+button('clear-selection','取消选择','title="清除当前时间选择"')+`<span class="grow"></span>${button('zoom-out','−','aria-label="缩小时间线"')}${button('zoom-in','＋','aria-label="放大时间线"')}${button('fit','还原')}`:select('mt-period',{1:'当天',7:'最近 7 天',30:'最近 30 天',90:'最近 90 天',365:'最近一年'},model.period)+`<span class="grow"></span>${button('export','导出')}`}</div>`;
   const t=model.trackingInfo||d;
   const rangeStatus=model.report?`<span>${new Date(model.report.since*1000).toLocaleDateString('zh-CN')} — ${new Date((model.report.until-.001)*1000).toLocaleDateString('zh-CN')}</span><span>${sheet&&model.sheetUsage?.active?(model.sheetUsage.report?.total??'—')+' 项活动':model.report.series?model.report.series.length+' 个系列':(model.report.matrix?model.report.matrix.length:(model.report.rows||[]).length)+' 行'}</span>`:'';
   const status=t?`<div class="mt-status"><span class="mt-recording ${t.status?.connected&&t.settings.enabled&&t.settings.paused_until<=Date.now()/1000?'on':''}"></span>${button('pause',!t.status?.connected?'记录组件未连接':!t.settings.enabled?'恢复记录':t.settings.paused_until>Date.now()/1000?'记录已暂停':'跟踪已开启','','subtle')}<span class="grow"></span>${dayView&&d?.autotag_errors?.length?button('auto-manager','自动标签有 '+d.autotag_errors.length+' 项字段错误','','subtle'):''}${dayView&&d?`<span>开始 ${time(d.totals.first,false)}</span><span>结束 ${time(d.totals.last,false)}</span><span>活跃 ${length(d.totals.active)}</span><span>${model.selection.length?'已选择 '+length(d.totals.selected):''}</span>`:rangeStatus}</div>`:'';
   const body=model.view==='search'?find.html():model.error?`<div class="mt-error" role="alert">${attr(model.error)} ${button('reload','重试')}${model.view==='statistics'?button('report-reset','清除筛选'):''}</div>`:dayView&&d?reviewView?review.html():timelineHTML()+panesHTML():!dayView&&model.report?reportHTML():`<div class="mt-loading">正在读取记录…</div>`;
-  root.innerHTML=`<section class="mt-workspace ${dayView&&!reviewView?'day-view':'report-view'} ${reviewView?'review-view':''} ${model.view==='statistics'?'insights-view':''} ${model.view==='search'?'search-view':''} ${clock.active()?'with-clock':''} ">${tabs}${toolbar}${clock.barHTML()}${body}<div class="mt-filter">${model.view==='search'?find.footer():`${sheet?'<span class="grow"></span>':`<label for="mt-query">筛选</label><div class="mt-query-field"><input id="mt-query" type="search" aria-label="筛选活动" aria-invalid="${Boolean(model.queryError)}" ${model.queryError?'aria-describedby="mt-query-error"':''} placeholder="标题、group:应用、duration>1m…" value="${attr(model.query)}">${button('query-help','?','aria-label="筛选用法"','mt-query-help')}</div>`}${dayView&&!reviewView?button('delete','删除…','title="删除选中时间内的统计数据"'):''}`}${model.queryError?`<p id="mt-query-error" class="mt-query-error" role="alert">筛选未应用，仍显示上次结果。${attr(model.queryError)}</p>`:''}</div>${status}</section>`;
+  root.innerHTML=`<section class="mt-workspace ${dayView&&!reviewView?'day-view':'report-view'} ${reviewView?'review-view':''} ${model.view==='statistics'?'insights-view':''} ${model.view==='search'?'search-view':''} ${clock.active()?'with-clock':''} ">${tabs}${toolbar}${clock.barHTML()}${body}<div class="mt-filter">${model.view==='search'?find.footer():`${sheet?'<span class="grow"></span>':`<label for="mt-query">筛选</label><div class="mt-query-field">${controlIcon('search')}<input id="mt-query" type="search" aria-label="筛选活动" aria-invalid="${Boolean(model.queryError)}" ${model.queryError?'aria-describedby="mt-query-error"':''} placeholder="标题、group:应用、duration>1m…" value="${attr(model.query)}">${button('query-help',controlIcon('help'),'aria-label="筛选用法" title="筛选用法"','mt-query-help')}</div>`}${dayView&&!reviewView?button('delete',controlIcon('trash')+'删除','title="选择要删除的日期和统计内容"'):''}`}${model.queryError?`<p id="mt-query-error" class="mt-query-error" role="alert">筛选未应用，仍显示上次结果。${attr(model.queryError)}</p>`:''}</div>${status}</section>`;
+  setupControls(previous);
   timesheet.afterRender();if(reviewView)review.afterRender();reports.afterRender?.();media.afterRender();if(model.view==='search')find.afterRender();const detail=q('.mt-details-scroll'),summary=q('.mt-summary-scroll');if(detail){detail.scrollTop=detailScroll;paintDetailWindow();}if(summary)summary.scrollTop=summaryScroll;qa('[data-partial]').forEach(v=>v.indeterminate=v.dataset.partial==='true');
  }
  async function jumpToUsage(row){
@@ -295,6 +399,64 @@ window.HotTurkeyTracking=(()=>{
   openModal('隐私',privacy,`${button('close','取消')}${button('save-settings','保存','','primary')}`,'form');
   paintSchedule();
  }
+ const deletionKinds={documents:'网站与文档',applications:'应用程序',computer:'电脑使用',tags:'手动标签记录',
+  screenshots:'仅截图',activity:'全部活动记录',records:'全部活动与手动标签',all:'全部活动、手动标签和截图'};
+ let deleteDraft=null,deleteBusy=false;
+ function openDeletion(draft){
+  if(deleteBusy)return;
+  if(!draft){
+   if(model.loading||!model.data||model.data.day!==model.day)return toast('请等当天的记录加载完成');
+   draft={day:model.day,selection:HotTurkeyDayData.union(model.selection),period:model.selection.length?'selection':'day',
+    from:model.day,through:model.day,kind:model.timeline==='autotags'?'':model.timeline};
+  }
+  deleteDraft=draft;
+  const periods={...(draft.selection.length?{selection:'所选时段'}:{}),day:'当前日期 · '+draft.day,week:'最近 7 天',month:'最近 30 天',custom:'自选日期范围',history:'全部历史'};
+  const kinds=draft.kind?deletionKinds:{'':'请选择内容',...deletionKinds};
+  const pick=(id,value,label)=>field(label,HotTurkeyGooglePicker.field(id,value,true,false,label.slice(0,2)),false,true);
+  const controls=field('时间范围',select('mt-delete-period',periods,draft.period))+
+   '<div class="mt-delete-dates" '+(draft.period==='custom'?'':'hidden')+'>'+
+   pick('mt-delete-from',draft.from,'开始日期')+pick('mt-delete-through',draft.through,'结束日期')+'</div>'+
+   field('删除内容',select('mt-delete-kind',kinds,draft.kind));
+  const note='按时间范围删除，包括被筛选隐藏的记录。'+(model.timeline==='autotags'?'自动标签由规则生成，请在「自动标签」中管理。':'');
+  openModal('删除统计记录',sheetGroup('',controls,note),button('close','取消')+button('review-delete','下一步','','primary'),'compact');
+ }
+ function reviewDeletion(){
+  const d=deleteDraft;if(!d||deleteBusy)return;
+  d.period=q('#mt-delete-period').value;d.kind=q('#mt-delete-kind').value;
+  d.from=q('#mt-delete-from').value;d.through=q('#mt-delete-through').value;
+  const plan=HotTurkeyDayData.deletionPlan(d);
+  const [[a,b]]=plan.ranges;
+  const date=sec=>localDayKey(new Date(sec*1000));
+  let period=date(a)===date(b-1)?date(a):date(a)+' 至 '+date(b-1);
+  if(d.period==='history')period='全部历史，截止到 '+date(b)+' '+time(b);
+  if(d.period==='selection')period=d.day+' · '+plan.ranges.length+' 个时段，共 '+length(HotTurkeyDayData.duration(plan.ranges));
+  const content=plan.timelines.map(k=>deletionKinds[k]).join('、');
+  const row=(label,value)=>'<div class="mt-delete-row"><span>'+label+'</span><strong>'+attr(value)+'</strong></div>';
+  const details=row('时间范围',period)+(content?row('删除记录',content):'')+row('截图',plan.screenshots?(content?'一并删除':'删除'):'保留');
+  openModal('确认删除统计记录？',sheetGroup('',details,'删除后无法撤销。统计筛选不会限制删除范围。'),
+   button('back-delete','返回')+button('close','取消')+button('confirm-delete',controlIcon('trash')+'删除','','danger'),'compact');
+  q('[data-mt=confirm-delete]',modal).deletePlan=plan;
+ }
+ async function commitDeletion(element){
+  if(deleteBusy||!element.deletePlan||!modal.open||!modal.contains(element))return;
+  const {ranges,timelines,screenshots}=element.deletePlan;
+  deleteBusy=true;
+  const controls=qa('.modal-footer button',modal);controls.forEach(v=>v.disabled=true);
+  try{
+   for(const [since,until] of ranges){
+    if(timelines.length)await apiCall('delete',{since,until,timelines});
+    if(screenshots)await apiCall('screenshots/delete',{since,until});
+   }
+   if(modal.contains(element)&&modal.open)closeModal();
+   deleteDraft=null;model.selection=[];model.selected.clear();model.appScope=null;
+   media.resetDay();toast('已删除统计记录');
+  }catch(error){
+   throw Error('未能完成删除，部分记录可能已删除。'+error.message);
+  }finally{
+   deleteBusy=false;controls.forEach(v=>v.disabled=false);
+   if(visible())await load();
+  }
+ }
  async function action(op,element){
   model.error='';
   if(review?.handles(op)){const next=await review.action(op,element);if(next==='timesheet'){model.view='timesheet';model.report=null;return load();}return;}
@@ -368,9 +530,10 @@ window.HotTurkeyTracking=(()=>{
   }
   if(op==='group-color'){const group=selectedGroup(element);if(group.unknownBrowser)return openModal(group.name,sheetGroup('','<p class="sheet-status">旧版网站统计只保存了域名和时长，未保留所属浏览器、网页标题或完整网址。新记录会按实际浏览器关联。</p>'),button('close','关闭'),'compact');model.groupEdit=group;return openModal(group.name,`${sheetGroup('',field('分组颜色',`<input id="mt-group-color" type="color" value="${group.color}">`))}`,`${button('close','取消')}${button('save-color','保存','','primary')}`,'compact');}
   if(op==='save-color'){await apiCall('entities/save',{kind:'colors',value:{timeline:model.groupEdit.timeline,group:model.groupEdit.name,color:q('#mt-group-color').value}});closeModal();return load();}
-  if(op==='delete'&&model.timeline==='autotags')return autotags.action('auto-manager');
-  if(op==='delete')return openModal('删除统计记录',`${sheetGroup('',`<p class="sheet-status">${model.selection.length?'删除所选时间内的数据。':'删除当前日期的数据。'}</p>`+field('范围',select('mt-delete-kind',{selected:names[model.timeline],screenshots:'仅截图',all:'全部记录、标签和截图'},'selected')))}`,`${button('close','取消')}${button('confirm-delete','删除','','danger')}`,'compact');
-  if(op==='confirm-delete'){const kind=q('#mt-delete-kind').value,ranges=model.selection.length?model.selection:[[model.data.since,model.data.until]];for(const [since,until] of ranges){if(kind!=='screenshots')await apiCall('delete',{since,until,timelines:kind==='all'?Object.keys(names):[model.timeline]});if(kind!=='selected')await apiCall('screenshots/delete',{since,until});}closeModal();return load();}
+  if(op==='delete')return openDeletion();
+  if(op==='review-delete')return reviewDeletion();
+  if(op==='back-delete')return openDeletion(deleteDraft);
+  if(op==='confirm-delete')return commitDeletion(element);
   if(op==='export')return exportData();
   if(op==='reload'){if(state.tracking?.available===false){await apiCall('retry',{});await refresh(false);}return load();}
   if(op==='close')return closeModal();
@@ -379,6 +542,7 @@ window.HotTurkeyTracking=(()=>{
  document.addEventListener('click',event=>{const el=event.target.closest('[data-mt]');if(!el)return;event.preventDefault();action(el.dataset.mt,el).catch(error=>{if(modal.open)showModalError(error.message);else{model.error=error.message;render();}});});
  document.addEventListener('change',event=>{
   const el=event.target;
+  if(el.id==='mt-delete-period'){q('.mt-delete-dates',modal).hidden=el.value!=='custom';return;}
   if(review?.handlesChange(el)){review.change(el);return;}
   if(find?.handlesChange(el)){find.change(el);if(el.id!=='mt-find-query')render();return;}
   if(timesheet.handlesChange(el)){Promise.resolve(timesheet.change(el)).catch(error=>{if(modal.open)showModalError(error.message);else toast(error.message);});return;}
@@ -424,7 +588,7 @@ window.HotTurkeyTracking=(()=>{
  document.addEventListener('keydown',event=>{if(!event.target.matches?.('.mt-overview-bar')||!['ArrowLeft','ArrowRight','+','-','=','Home','End'].includes(event.key))return;event.preventDefault();const [a,b]=bounds(),shift=(b-a)*.1;if(['+','='].includes(event.key))zoom(.8);else if(event.key==='-')zoom(1.25);else if(event.key==='Home')model.range=constrain(model.data.since,model.data.since+b-a);else if(event.key==='End')model.range=constrain(dayEnd()-b+a,dayEnd());else model.range=constrain(a+(event.key==='ArrowLeft'?-shift:shift),b+(event.key==='ArrowLeft'?-shift:shift));paintTimeline();q('.mt-overview-bar')?.focus();});
  document.addEventListener('keydown',event=>{if(event.defaultPrevented||!visible())return;if(modal.open&&find?.ownsEditor()&&event.key==='Enter'&&!event.isComposing&&(event.target.id==='mt-tag-text'||event.target.id==='mt-tag-notes'&&(event.ctrlKey||event.metaKey))){event.preventDefault();find.submit().catch(error=>showModalError(error.message));return;}if(modal.open&&timesheet.ownsUsageEditor()&&event.key==='Enter'&&!event.isComposing&&(event.target.id==='mt-tag-text'||event.target.id==='mt-tag-notes'&&(event.ctrlKey||event.metaKey))){event.preventDefault();timesheet.submitUsage().catch(error=>showModalError(error.message));return;}if(modal.open&&clock.owns()&&event.key==='Enter'&&!event.isComposing&&(event.target.id==='mt-tag-text'||event.target.id==='mt-tag-notes'&&(event.ctrlKey||event.metaKey))){event.preventDefault();clock.submit().catch(error=>showModalError(error.message));return;}if(modal.open&&event.key==='Enter'&&!event.isComposing&&(event.target.id==='mt-tag-text'||event.target.id==='mt-tag-notes'&&(event.ctrlKey||event.metaKey))){event.preventDefault();action('save-tag',{}).catch(error=>showModalError(error.message));return;}if(event.target.matches('.mt-split')&&['ArrowLeft','ArrowRight'].includes(event.key)){event.preventDefault();model.detailWidth=Math.max(25,Math.min(75,model.detailWidth+(event.key==='ArrowRight'?5:-5)));event.target.parentElement.style.setProperty('--mt-detail-width',model.detailWidth+'%');return;}if(event.key==='Escape'&&!modal.open){model.selection=[];model.selected.clear();model.appScope=null;localDay();}});
  if(typeof setInterval==='function')setInterval(()=>{if(visible()&&!document.hidden&&!modal.open&&!pointer&&model.data&&['day','untagged'].includes(model.view)&&model.day===localDayKey())paintTimeline();},60000);
- return {available,mount,refresh:load,async openSettings(section='record'){const origin=page,value=await apiCall('settings');if(page!==origin||!state.authenticated)return;model.trackingInfo=value;settingsModal(section);},hidePrivateViews(){recordMenu?.close();recordDelete=null;model.seq++;model.loading=false;initialLoad=null;model.data=null;model.queries={};model.query='';model.queryError='';model.error='';dayIndex=null;model.appScope=null;detailScroll=0;summaryScroll=0;model.report=null;model.trackingInfo=null;review?.reset();reports.suspend?.();find?.suspend();activityExport?.suspend();clock.suspend();timesheet.suspend();autotags.suspend();media.suspend();if(page==='statistics'&&modal.open&&q('[data-mt]',modal))closeModal();},mediaAction(op){return action(op,{}).catch(error=>{if(modal.open)showModalError(error.message);else toast(error.message);});},mediaClosed:media.closed,dismissScreenshots(){recordMenu?.close();reports.clearHover?.();media.suspend();},export:exportData,cancelModal(){if(clock.phaseDialog()){clock.cancelPhase().catch(error=>toast(error.message));return true;}if(modal.open&&q('[data-mt]',modal)){closeModal();return true;}return false;},get model(){return model;},setView(view){model.view=view;return load();},setDay(day){model.day=day;model.range=null;model.dayKey='';media.resetDay();model.selection=[];return load();}};
+ return {available,mount,refresh:load,async openSettings(section='record'){const origin=page,value=await apiCall('settings');if(page!==origin||!state.authenticated)return;model.trackingInfo=value;settingsModal(section);},hidePrivateViews(){deleteDraft=null;window.HotTurkeyGooglePicker?.closeToolbar();recordMenu?.close();recordDelete=null;model.seq++;model.loading=false;initialLoad=null;model.data=null;model.queries={};model.query='';model.queryError='';model.error='';dayIndex=null;model.appScope=null;detailScroll=0;summaryScroll=0;model.report=null;model.trackingInfo=null;review?.reset();reports.suspend?.();find?.suspend();activityExport?.suspend();clock.suspend();timesheet.suspend();autotags.suspend();media.suspend();if(page==='statistics'&&modal.open&&q('[data-mt]',modal))closeModal();},mediaAction(op){return action(op,{}).catch(error=>{if(modal.open)showModalError(error.message);else toast(error.message);});},mediaClosed:media.closed,dismissScreenshots(){window.HotTurkeyGooglePicker?.closeToolbar();recordMenu?.close();reports.clearHover?.();media.suspend();},export:exportData,cancelModal(){if(clock.phaseDialog()){clock.cancelPhase().catch(error=>toast(error.message));return true;}if(modal.open&&q('[data-mt]',modal)){closeModal();return true;}return false;},get model(){return model;},setView(view){model.view=view;return load();},setDay(day){model.day=day;model.range=null;model.dayKey='';media.resetDay();model.selection=[];return load();}};
 })();
 // A navigation can finish while deferred tracking resources are still loading.
 // Upgrade an already visible statistics page when this entrypoint becomes ready.
