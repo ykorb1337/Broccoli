@@ -22,3 +22,30 @@ assert(!tools.options({...group,rows:[{...row,timeline:'autotags'}]}).some(item=
 assert.equal(tools.query({...web,row:{domain:'example.org'}}),'url:#"^https?://(?:[^/]+\\.)?example\\.org(?::[0-9]+)?(?:[/?#]|$)"');
 assert(tools.query(web).includes('a\\?b=1'));
 console.log('Context menu resource safety, contextual actions and exact record identity checks passed');
+
+// Opening from a virtual row must retain its target even when inertial scrolling
+// recycles that row. Moving focus outside or pressing Escape still dismisses it.
+{
+ const listeners={},on=(key,fn)=>{listeners[key]=fn;};
+ function node(){
+  return {addEventListener(){},children:[],dataset:{},style:{},classList:{add(){},remove(){}},
+   append(...children){this.children.push(...children);},setAttribute(k,v){this[k]=v;},
+   getBoundingClientRect:()=>({width:240,height:300}),querySelector:()=>null,
+   contains(el){return this.children.includes(el);},showPopover(){this.open=true;},
+   matches(){return this.open;},hidePopover(){this.open=false;},remove(){this.removed=true;}};
+ }
+ Object.assign(context,{innerWidth:960,innerHeight:750,addEventListener:on,document:{body:node(),createElement:node,addEventListener:on}});
+ let result,restored=false;
+ const origin={closest:()=>null,isConnected:true,focus(){restored=true;}};
+ const menu=tools.create({authorized:()=>true,run:(op,target)=>{result=[op,target];}});
+ menu.show(web,950,740,origin);
+ const el=context.document.body.children.at(-1);
+ listeners.scroll?.({target:origin});listeners.resize();
+ assert(el.open);assert.equal(el.style.left,'712px');assert.equal(el.style.top,'442px');
+ listeners.pointerdown({target:el.children[1]});assert(el.open);
+ el.children[1].onclick();assert.equal(result[0],'open');assert.equal(result[1],web);assert(!el.open);
+ menu.show(web,30,30,origin);listeners.keydown({key:'Escape',preventDefault(){},stopImmediatePropagation(){}});
+ assert(restored);assert(!context.document.body.dataset.trackingMenu);
+ menu.show(web,30,30,origin);listeners.pointerdown({target:origin});assert(!context.document.body.dataset.trackingMenu);
+ console.log('Menu scroll stability, viewport clamping, target, Escape and outside dismissal checks passed');
+}

@@ -31,4 +31,11 @@ test('Point identity survives a subset and narrow layout',()=>{
  const svg=chart.svg(r,{},true,{width:400,height:140});
  assert(svg.includes('data-series="2" data-bucket="1"'));assert(svg.includes('height="140"'));
 });
+test('Weekly top ten fits a compact plot with all dates visible',()=>{
+ const r=copy();r.group_by='day';r.buckets=Array.from({length:7},(_,i)=>'2026-12-'+(i+7).toString().padStart(2,'0'));
+ r.series=Array.from({length:10},()=>({...base.series[0],values:r.buckets.map(()=>60)}));
+ const size={width:458,height:144},p=chart.geometry(r,size);
+ assert.equal(p.width,458);assert.equal(p.height,144);assert(p.points[9].points[6].width>3);
+ const svg=chart.svg(r,{},true,size);assert(svg.includes('>12/13<'));assert(svg.includes('>12/7<'));
+});
 console.log(`${count} statistics chart geometry, gaps, palette and export-source checks passed`);

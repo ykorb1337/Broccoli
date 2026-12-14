@@ -518,3 +518,113 @@ dialog[data-kind="rule-schedule"] #editor-panel { display:flex; flex-direction:c
 @keyframes rule-mode-in { from { opacity:0; transform:translateY(4px); } to { opacity:1; transform:translateY(0); } }
 .editor-weekly,.editor-mode { animation:rule-mode-in .18s ease-out; }
 html:not(.native-sheet) #modal { transition:width .18s ease; }
+
+/* Content materials. AppKit still owns the window, sidebar and sheet frames.
+   Keep the system colour variables intact for charts, printing and exports. */
+body {
+ --ambient:
+  radial-gradient(ellipse 72% 48% at 4% -7%,color-mix(in srgb,var(--accent) 11%,transparent),transparent),
+  radial-gradient(ellipse 50% 52% at 100% 2%,#a595f021,transparent),
+  radial-gradient(ellipse 64% 55% at 0% 104%,#50cbb71b,transparent);
+ --glint:rgba(255,255,255,.92);
+ --rim:rgba(48,61,86,.105);
+ --plane:color-mix(in srgb,var(--panel) 87%,transparent);
+ --lens:linear-gradient(158deg,#ffffff75,transparent 58%,#ffffff2b),color-mix(in srgb,var(--panel) 68%,transparent);
+ --float:color-mix(in srgb,var(--panel) 79%,transparent);
+ --rail:color-mix(in srgb,var(--ink) 6%,transparent);
+ --depth:inset 0 1px 0 var(--glint),0 1px 2px #21314a06,0 5px 16px #21314a06;
+ --lift:inset 0 1px 0 var(--glint),inset 0 0 0 .5px var(--glass-edge),0 0 0 .5px var(--rim),0 1px 3px #26345014,0 3px 9px #26345009;
+ --floating-shadow:inset 0 1px 0 var(--glint),0 0 0 .5px var(--rim),0 3px 8px #14203b0d,0 14px 42px #14203b22;
+ --blur:blur(26px) saturate(165%);
+ --ring-ink:color-mix(in srgb,var(--accent) 75%,var(--ink));
+}
+body.dark {
+ --glint:rgba(255,255,255,.14); --rim:rgba(255,255,255,.12);
+ --lens:linear-gradient(158deg,#ffffff19,transparent 68%,#ffffff08),color-mix(in srgb,var(--panel) 88%,transparent);
+ --rail:#0003; --ring-ink:color-mix(in srgb,var(--accent) 51%,white);
+ --depth:inset 0 .5px 0 var(--glint),0 4px 14px #0001;
+ --lift:inset 0 1px 0 var(--glint),inset 0 0 0 .5px var(--glass-edge),0 1px 3px #0003,0 4px 9px #0001;
+ --floating-shadow:inset 0 1px 0 var(--glint),0 2px 8px #0002,0 15px 45px #0005;
+}
+html:not(.native-sheet) body { background-image:var(--ambient); background-attachment:fixed; }
+body>aside {
+ background:var(--lens); border-color:var(--glass-edge); border-radius:24px;
+ box-shadow:var(--floating-shadow); -webkit-backdrop-filter:var(--blur); backdrop-filter:var(--blur);
+}
+body nav button { border-radius:999px; }
+body nav button.selected,body.dark nav button.selected {
+ background:linear-gradient(135deg,var(--tint),transparent),var(--lens);
+ box-shadow:var(--lift); color:var(--ring-ink);
+}
+body main>header {
+ background:color-mix(in srgb,var(--bg) 54%,transparent); border-color:var(--rim);
+ -webkit-backdrop-filter:var(--blur); backdrop-filter:var(--blur);
+}
+body :is(.metrics,.cards,.settings-group-body,.gc-today-list,.gc-insights,.panel:not(.settings-group),#content>.empty) {
+ background:var(--plane); border-color:var(--rim); border-radius:18px; box-shadow:var(--depth);
+}
+body .cards>.card,body .cards>.empty { background:transparent; }
+body .metric+.metric { border-left:0; position:relative; }
+body .metric+.metric::before { content:""; position:absolute; inset:20% auto 20% 0; width:1px; background:var(--line); }
+body .settings-group>h2 { color:var(--ink); font-size:13px; font-weight:600; }
+body :is(.block-icon,.sheet-group-content,.lock-form) { border-radius:13px; }
+body .gc-today-row:hover { background:var(--tint); }
+body :is(.mt-workspace .mt-data-pane,.mt-workspace .mt-report,.mt-timeline-shell,.gc-scroller,.schedule-scroller) {
+ border-radius:16px; border-color:var(--rim); box-shadow:var(--depth);
+}
+/* A continuous edge for related controls. Never filter a grid ancestor:
+   the calendar and statistics use viewport-positioned inspectors. */
+body :is(.tabs,.schedule-source,.gc-toolbar .gc-view,.mt-segmented,.mt-settings-tabs,.mt-view-switch) {
+ background:var(--rail); border-color:transparent; border-radius:18px;
+ box-shadow:inset 0 1px 2px #0000000b,inset 0 0 0 .5px var(--rim);
+}
+body :is(.tabs,.schedule-source,.gc-view,.mt-segmented,.mt-settings-tabs,.mt-view-switch)>button {
+ border-radius:16px; color:var(--muted);
+}
+body :is(.tabs,.schedule-source,.gc-view,.mt-segmented,.mt-settings-tabs,.mt-view-switch)>button:is(.active,[aria-selected=true],[aria-pressed=true]) {
+ background:var(--lens); color:var(--ink); box-shadow:var(--lift); font-weight:600;
+}
+body :is(.tabs,.schedule-source,.gc-view,.mt-segmented,.mt-settings-tabs,.mt-view-switch)>button:hover:not(.active,[aria-selected=true],[aria-pressed=true]) {
+ color:var(--ink); background:var(--hover);
+}
+body :is(.toolbar,.mt-toolbar,.gc-toolbar,.modal-footer,.row-actions,.mt-filter,.settings-row,.mt-insight-point,.mt-insight-controls,.mt-report-tabs,.mt-insight-modes)>button:not(.switch),
+body .creation-menu summary { border-radius:999px; }
+body :is(.mt-toolbar,.gc-toolbar,.toolbar,.modal-footer)>button:not(.primary,.subtle,.icon-button,.danger,[aria-pressed=true]):not(:disabled) {
+ background:var(--lens); border-color:var(--rim); box-shadow:var(--lift);
+}
+body :is(.mt-toolbar,.gc-toolbar,.toolbar,.modal-footer)>button:not(.primary,.subtle,.icon-button,.danger,[aria-pressed=true]):enabled:hover { background:var(--panel); }
+body button.primary:enabled {
+ border-radius:999px; background-image:linear-gradient(#ffffff1c,transparent 70%);
+ box-shadow:inset 0 1px 0 #ffffff40,inset 0 0 0 .5px #0001,0 2px 5px color-mix(in srgb,var(--accent) 19%,transparent);
+}
+body :is(.modal-footer,.mt-toolbar,.toolbar,.mt-tabs,.gc-toolbar,.gc-view,.schedule-source)>button:enabled:active {
+ box-shadow:inset 0 1px 4px #0002; filter:brightness(.96);
+}
+body :is(.toolbar,.mt-toolbar,.mt-filter) input:is([type=search],[id$=filter],[id$=query]) {
+ background:var(--plane); border-radius:999px; box-shadow:inset 0 1px 3px #00000009; padding-left:13px;
+}
+body :is(.settings-row,.toolbar,.mt-toolbar,.mt-insight-controls) select,
+body .mt-toolbar input[type=date] { border-radius:11px; background-color:var(--plane); }
+body button.switch,body .settings-row>input[type=checkbox] { box-shadow:inset 0 1px 3px #0002,inset 0 0 0 .5px var(--rim); }
+body button.switch::before,body .settings-row>input[type=checkbox]::before { box-shadow:inset 0 -1px 2px #0001,0 1px 3px #0003; }
+
+html:not(.native-sheet) body dialog[open]:not(#interval-modal) { border-radius:23px; background:linear-gradient(150deg,var(--tint),transparent 34%),var(--panel); }
+body .modal-footer { background:transparent; }
+body.dark nav button .symbol { color:var(--ring-ink); }
+body :is(.creation-menu-items,.mt-record-menu,.mt-chart-tip,.gc-picker-popover,.gc-event-popover,.gc-day-popover),
+body #gc-new-label,body #toast {
+ border-color:var(--glass-edge); background:var(--float); box-shadow:var(--floating-shadow);
+ -webkit-backdrop-filter:var(--blur); backdrop-filter:var(--blur);
+}
+body :is(.creation-menu-items,.mt-record-menu,.mt-chart-tip,.gc-picker-popover) { border-radius:16px; }
+body :is(.creation-menu-items,.mt-record-menu)>button { border-radius:10px; }
+body #toast { border-radius:22px; }
+@media (prefers-reduced-transparency:reduce),(prefers-contrast:more) {
+ html body,html body.dark { --ambient:none; --blur:none; --plane:var(--panel); --float:var(--panel); --lens:var(--panel); --rim:var(--line); }
+ html body main>header { background:var(--bg); }
+}
+html:is(.reduce-transparency,.increase-contrast) body {
+ --ambient:none; --blur:none; --plane:var(--panel); --float:var(--panel); --lens:var(--panel); --rim:var(--line);
+}
+html:is(.reduce-transparency,.increase-contrast) body main>header { background:var(--bg); }
+html.increase-contrast body :is(.mt-view-switch,.mt-segmented,.tabs,.gc-view,.schedule-source) button:is(.active,[aria-selected=true],[aria-pressed=true]) { box-shadow:inset 0 0 0 1px var(--ink); }

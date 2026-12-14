@@ -70,7 +70,7 @@ window.HotTurkeyReportUI={create({model,apiCall,load,render,attr,button,select,n
   return `<div class="mt-day-spans"><div class="mt-day-span-axis"><span>日期</span><div><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div><span>活跃时间</span></div>${r.days.map(d=>{
    if(d.first===null||d.last===null)return `<div class="mt-day-span-row is-empty"><span>${attr(d.day.slice(5))}</span><div class="mt-day-span-track"></div><small>—</small></div>`;
    const first=new Date(d.first*1000),last=new Date(d.last*1000),start=(first.getHours()*60+first.getMinutes())/1440,end=date(last)!==d.day?1:(last.getHours()*60+last.getMinutes())/1440,position=Math.max(0,Math.min(1,start)),width=Math.max(.008,Math.min(1-position,end-position));
-   const bucket=r.buckets.indexOf(d.day);return `<button class="mt-day-span-row ${selectedSeries===2&&selectedBucket===bucket?'is-selected':''}" data-mt="report-point" data-series="2" data-bucket="${bucket}" aria-label="${attr(d.day)} ${clock(d.first)} 至 ${clock(d.last)}，活跃 ${attr(HotTurkeyChart.format(d.active))}"><span>${attr(d.day.slice(5))}</span><span class="mt-day-span-track"><span style="left:${position*100}%;width:${width*100}%" title="${clock(d.first)} — ${clock(d.last)}"></span></span><strong>${attr(HotTurkeyChart.format(d.active))}</strong></button>`;
+   const bucket=r.buckets.indexOf(d.day);return `<button class="mt-day-span-row ${selectedSeries===2&&selectedBucket===bucket?'is-selected':''}" data-mt="report-point" data-series="2" data-bucket="${bucket}" aria-label="${attr(d.day)} ${clock(d.first)} 至 ${clock(d.last)}，活跃 ${attr(HotTurkeyChart.format(d.active))}"><span>${attr(d.day.slice(5))}</span><span class="mt-day-span-track"><span style="left:${position*100}%;width:${width*100}%"></span></span><strong>${attr(HotTurkeyChart.format(d.active))}</strong></button>`;
   }).join('')}<p>横条表示首末活动之间的跨度，离开时间仍包含在跨度内。</p></div>`;
  }
  function inspectHTML(r,index,bucket){
@@ -253,7 +253,7 @@ window.HotTurkeyReportUI={create({model,apiCall,load,render,attr,button,select,n
  }
  function tooltipHTML(r,bucket,index){
   const key=r.buckets[bucket],day=r.group_by==='day'?r.days?.find(d=>d.day===key):null;
-  const label=r.group_by==='week'?key+' 起的一周':key;
+  const label=r.group_by==='week'?key+' 起的一周':r.group_by==='day'?key+' · '+HotTurkeyChart.bucketLabel(key,'day').split(' ')[1]:key;
   let rows=plotReport(r).series.map((v,i)=>({v,i:v.source_index??i,value:v.values[bucket]}))
    .filter(row=>row.value!=null&&(row.value>0||row.i===index))
    .sort((a,b)=>b.value-a.value);
@@ -281,7 +281,8 @@ window.HotTurkeyReportUI={create({model,apiCall,load,render,attr,button,select,n
    node.closest('.mt-insights').append(tip);
   }
   if(!tip)return;
-  const rect=node.getBoundingClientRect(),x=event.clientX??rect.left+rect.width/2,y=event.clientY??rect.top;
+  const rect=event.clientX==null?node.getBoundingClientRect():null;
+  const x=event.clientX??rect.left+rect.width/2,y=event.clientY??rect.top;
   const box=tip.getBoundingClientRect(),zoom=Number(document.body.style.zoom)||1;
   const edge=node.closest('.mt-insight-plot').getBoundingClientRect().right;
   const left=x+box.width+24<edge||x<box.width+24?x+14:x-box.width-14;
